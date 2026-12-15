@@ -6,6 +6,7 @@ import {
   ColorPicker,
   Upload,
   Button,
+  Slider,
   Tooltip
 } from 'antd';
 import { 
@@ -21,6 +22,7 @@ import { useRecord } from '@/hooks/common/useRecord';
 import { RInput, RSwitch, RSelect, RButton } from '@/components/common/recordable';
 import { useAppSelector, useAppDispatch } from '@/store';
 import { updateSceneConfig } from '@/store/slices/sceneSlice';
+import { HDRI_PRESETS, type HdriPresetId } from '@/services/hdriPresets';
 
 const { TextArea } = Input;
 const { Option } = AntSelect;
@@ -291,21 +293,70 @@ const SceneConfigPanel: React.FC<SceneConfigPanelProps> = ({
             )}
           </div>
 
-          {/* 环境 */}
+          {/* 环境 / HDRI 预设 */}
           <div className="config-item">
-            <label className="config-label">环境</label>
+            <label className="config-label">环境反射 (IBL / HDRI)</label>
             <RSelect
               value={sceneConfig.environment.type}
-              onChange={(value) => handleSceneConfigChange('environment', 'type', value)}
+              onChange={(value) => {
+                if (value === 'preset') {
+                  dispatch(
+                    updateSceneConfig({
+                      environment: {
+                        ...sceneConfig.environment,
+                        type: 'preset',
+                        preset: sceneConfig.environment.preset || 'studio-soft',
+                        intensity: sceneConfig.environment.intensity ?? 1,
+                      },
+                    })
+                  );
+                } else {
+                  handleSceneConfigChange('environment', 'type', value);
+                }
+              }}
               record={record}
               field="环境"
               className="config-select"
               suffixIcon={<DownOutlined />}
             >
-              <Option value="none">None</Option>
-              <Option value="equirect">Equirect</Option>
-              <Option value="cube">Cube</Option>
+              <Option value="preset">内置棚拍 HDRI 预设</Option>
+              <Option value="equirect">自定义全景贴图 (Equirect)</Option>
+              <Option value="cube">自定义立方体贴图 (Cube)</Option>
+              <Option value="none">关闭环境反射</Option>
             </RSelect>
+
+            {sceneConfig.environment.type === 'preset' && (
+              <div className="hdri-preset-grid" style={{ marginTop: 8 }}>
+                {HDRI_PRESETS.map((preset) => {
+                  const isActive = (sceneConfig.environment.preset || 'studio-soft') === preset.id;
+                  return (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      className={`hdri-preset-card ${isActive ? 'is-active' : ''}`}
+                      title={preset.subtitle}
+                      onClick={() =>
+                        dispatch(
+                          updateSceneConfig({
+                            environment: {
+                              ...sceneConfig.environment,
+                              type: 'preset',
+                              preset: preset.id as HdriPresetId,
+                            },
+                          })
+                        )
+                      }
+                    >
+                      <span
+                        className="hdri-swatch"
+                        style={{ background: preset.previewGradient }}
+                      />
+                      <span className="hdri-name">{preset.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             
             {/* 根据环境类型显示不同的配置选项 */}
             {sceneConfig.environment.type === 'equirect' && (
@@ -395,14 +446,14 @@ const SceneConfigPanel: React.FC<SceneConfigPanelProps> = ({
                 <div>
                   <div><strong>辅助功能包含:</strong></div>
                   <div>• 变换控制器 (TransformControls)</div>
-                  <div>• 快捷键: G-移动, R-旋转, S-缩放</div>
+                  <div>• 快捷键: W-移动, E-旋转, R-缩放</div>
                   <div>• 导入模型时自动选中</div>
                 </div>
               }
               placement="topLeft"
               mouseEnterDelay={0.3}
             >
-              <label className="config-label">辅助</label>
+              <label className="config-label">变换手柄</label>
             </Tooltip>
             <RSwitch
               checked={sceneConfig.helpers.enabled}
@@ -412,6 +463,120 @@ const SceneConfigPanel: React.FC<SceneConfigPanelProps> = ({
               className="config-switch"
             />
           </div>
+
+          <div className="config-item">
+            <label className="config-label">灯光辅助线</label>
+            <RSwitch
+              checked={Boolean(sceneConfig.helpers.lightHelper)}
+              onChange={(checked) => handleSceneConfigChange('helpers', 'lightHelper', checked)}
+              record={record}
+              field="灯光辅助线"
+              className="config-switch"
+            />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'studioStage',
+      label: (
+        <div className="panel-header">
+          <SettingOutlined className="panel-icon" />
+          <span>棚拍地面与接触阴影</span>
+        </div>
+      ),
+      children: (
+        <div className="config-section">
+          <div className="config-item">
+            <label className="config-label">柔和接触阴影 (ContactShadows)</label>
+            <RSwitch
+              checked={sceneConfig.studioStage?.contactShadows ?? true}
+              onChange={(checked) => handleSceneConfigChange('studioStage', 'contactShadows', checked)}
+              record={record}
+              field="柔和接触阴影"
+              className="config-switch"
+            />
+          </div>
+
+          {(sceneConfig.studioStage?.contactShadows ?? true) && (
+            <>
+              <div className="config-item">
+                <label className="config-label">
+                  接触阴影浓度 ({Math.round((sceneConfig.studioStage?.shadowOpacity ?? 0.52) * 100)}%)
+                </label>
+                <Slider
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={sceneConfig.studioStage?.shadowOpacity ?? 0.52}
+                  onChange={(val) => handleSceneConfigChange('studioStage', 'shadowOpacity', val)}
+                />
+              </div>
+              <div className="config-item">
+                <label className="config-label">
+                  阴影羽化模糊 ({(sceneConfig.studioStage?.shadowBlur ?? 2.2).toFixed(1)})
+                </label>
+                <Slider
+                  min={0.4}
+                  max={4}
+                  step={0.1}
+                  value={sceneConfig.studioStage?.shadowBlur ?? 2.2}
+                  onChange={(val) => handleSceneConfigChange('studioStage', 'shadowBlur', val)}
+                />
+              </div>
+            </>
+          )}
+
+          <div className="config-item" style={{ marginTop: 10 }}>
+            <label className="config-label">镜面反射展台 (Reflector)</label>
+            <RSwitch
+              checked={sceneConfig.studioStage?.reflectiveFloor ?? false}
+              onChange={(checked) => handleSceneConfigChange('studioStage', 'reflectiveFloor', checked)}
+              record={record}
+              field="镜面反射展台"
+              className="config-switch"
+            />
+          </div>
+
+          {sceneConfig.studioStage?.reflectiveFloor && (
+            <>
+              <div className="config-item">
+                <label className="config-label">
+                  镜面反射率 ({Math.round((sceneConfig.studioStage?.reflectorMirror ?? 0.48) * 100)}%)
+                </label>
+                <Slider
+                  min={0.1}
+                  max={0.95}
+                  step={0.05}
+                  value={sceneConfig.studioStage?.reflectorMirror ?? 0.48}
+                  onChange={(val) => handleSceneConfigChange('studioStage', 'reflectorMirror', val)}
+                />
+              </div>
+              <div className="config-item">
+                <label className="config-label">
+                  地面磨砂度 ({(sceneConfig.studioStage?.reflectorRoughness ?? 0.35).toFixed(2)})
+                </label>
+                <Slider
+                  min={0.05}
+                  max={0.9}
+                  step={0.05}
+                  value={sceneConfig.studioStage?.reflectorRoughness ?? 0.35}
+                  onChange={(val) => handleSceneConfigChange('studioStage', 'reflectorRoughness', val)}
+                />
+              </div>
+              <div className="config-item">
+                <label className="config-label">反射展台底色</label>
+                <ColorPicker
+                  value={sceneConfig.studioStage?.reflectorColor || '#171a21'}
+                  onChange={(color) =>
+                    handleSceneConfigChange('studioStage', 'reflectorColor', color.toHexString())
+                  }
+                  showText
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </>
+          )}
         </div>
       ),
     },
@@ -421,7 +586,7 @@ const SceneConfigPanel: React.FC<SceneConfigPanelProps> = ({
     <div className="scene-config-panel">
       <Collapse
         items={items}
-        defaultActiveKey={['project', 'scene']}
+        defaultActiveKey={['project', 'scene', 'studioStage']}
         ghost
         expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 180 : 0} />}
       />

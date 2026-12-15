@@ -6,7 +6,7 @@
  */
 
 import type { Object3D, Intersection } from 'three';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
 
 /**
  * 拾取到的对象信息

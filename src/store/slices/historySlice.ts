@@ -1,12 +1,9 @@
 /**
- * 历史记录状态管理
- * 管理用户操作历史记录和系统日志
- * @author Cerror
- * @since 2025-07-08
+ * 历史记录与控制台日志状态管理
  */
 
 import { createSlice, PayloadAction, nanoid } from '@reduxjs/toolkit';
-import { DEFAULT_HISTORY_STATE } from '@/components/projectEditor/rightPanels/constants/HistoryPanel.constants';
+import { DEFAULT_HISTORY_STATE } from '@/components/ProjectEditor/rightPanels/constants/HistoryPanel.constants';
 import type {
   HistorySliceState,
   HistoryRecord,
@@ -33,33 +30,30 @@ const historySlice = createSlice({
           time: new Date().toLocaleTimeString(),
         } as LogEntry,
       }),
-      /**
-       * 添加日志条目到状态中
-       * @param state 当前状态
-       * @param payload 日志条目数据
-       */
       reducer(state, { payload }: PayloadAction<LogEntry>) {
         state.logs.push(payload);
+        if (state.logs.length > 300) {
+          state.logs.shift();
+        }
       },
     },
 
-    /* 历史记录 */
+    clearLogs(state) {
+      state.logs = [];
+    },
+
     addRecord: {
-      prepare: (record: Omit<HistoryRecord, 'id' | 'timestamp' | 'isUndone'>) => ({
+      prepare: (
+        record: Omit<HistoryRecord, 'id' | 'timestamp' | 'isUndone'> & { id?: string }
+      ) => ({
         payload: {
           ...record,
-          id: nanoid(),
+          id: record.id || nanoid(),
           timestamp: Date.now(),
           isUndone: false,
         } as HistoryRecord,
       }),
-      /**
-       * 添加历史记录到状态中
-       * @param state 当前状态
-       * @param payload 历史记录数据
-       */
       reducer(state, { payload }: PayloadAction<HistoryRecord>) {
-        // 截断未来记录
         state.records = state.records.slice(0, state.currentIndex + 1);
         state.records.push(payload);
         state.currentIndex = state.records.length - 1;
@@ -70,37 +64,32 @@ const historySlice = createSlice({
       },
     },
 
-    /**
-     * 撤销操作
-     * @param state 当前状态
-     */
     undo(state) {
       if (state.currentIndex < 0) return;
       state.records[state.currentIndex].isUndone = true;
       state.currentIndex -= 1;
     },
-    /**
-     * 重做操作
-     * @param state 当前状态
-     */
+
     redo(state) {
       if (state.currentIndex >= state.records.length - 1) return;
       state.currentIndex += 1;
       state.records[state.currentIndex].isUndone = false;
     },
-    /**
-     * 清空历史记录
-     * @param state 当前状态
-     */
+
+    jumpToRecordById(state, { payload: recordId }: PayloadAction<string>) {
+      const idx = state.records.findIndex((r) => r.id === recordId);
+      if (idx < 0) return;
+      state.currentIndex = idx;
+      state.records.forEach((r, i) => {
+        r.isUndone = i > idx;
+      });
+    },
+
     clearHistory(state) {
       state.records = [];
       state.currentIndex = -1;
     },
-    /**
-     * 设置历史记录过滤器
-     * @param state 当前状态
-     * @param payload 过滤器配置
-     */
+
     setFilter(state, { payload }: PayloadAction<Partial<HistorySliceState['filter']>>) {
       state.filter = { ...state.filter, ...payload };
     },
@@ -109,11 +98,13 @@ const historySlice = createSlice({
 
 export const {
   appendLog,
+  clearLogs,
   addRecord,
   undo,
   redo,
+  jumpToRecordById,
   clearHistory,
   setFilter,
 } = historySlice.actions;
 
-export default historySlice.reducer; 
+export default historySlice.reducer;

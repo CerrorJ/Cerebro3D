@@ -11,7 +11,10 @@ export type {
 } from './Canvas3D.types';
 
 export type {
-  CanvasControlsProps
+  CanvasControlsProps,
+  SelectionState,
+  TransformToolMode,
+  TransformSpace,
 } from './canvasControls.types';
 
 export type {

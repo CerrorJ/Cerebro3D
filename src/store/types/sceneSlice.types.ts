@@ -1,17 +1,21 @@
 /**
  * 场景状态接口
  */
-import { SceneNode } from "@/components/projectEditor/sceneTree/types";
-import { CanvasSettings } from "@/components/projectEditor/viewport/types";
-import { CameraConfiguration } from "@/components/projectEditor/rightPanels/types/CameraConfig.types";
-import { SceneConfiguration } from "@/components/projectEditor/rightPanels/types/SceneConfig.types";
-import { WeatherConfig } from "@/components/projectEditor/rightPanels/types/WeatherConfig.types";
+import { SceneNode } from "@/components/ProjectEditor/sceneTree/types";
+import { CanvasSettings } from "@/components/ProjectEditor/viewport/types";
+import { CameraConfiguration } from "@/components/ProjectEditor/rightPanels/types/CameraConfig.types";
+import { SceneConfiguration } from "@/components/ProjectEditor/rightPanels/types/SceneConfig.types";
+import { WeatherConfig } from "@/components/ProjectEditor/rightPanels/types/WeatherConfig.types";
 
 export interface SceneState {
   /** 场景节点树 */
   nodes: SceneNode[];
-  /** 当前选中的节点ID */
+  /** 当前选中的主节点ID */
   selectedNodeId: string | null;
+  /** 多选节点ID列表 */
+  selectedNodeIds: string[];
+  /** 当前孤立查看的节点ID（非空时隐藏其他用户对象） */
+  isolatedNodeId: string | null;
   /** 3D画布设置 */
   canvasSettings: CanvasSettings;
   /** 当前视图类型 */

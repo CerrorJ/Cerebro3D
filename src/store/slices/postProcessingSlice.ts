@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { PostProcessingConfig } from '@/components/projectEditor/rightPanels/types/PostProcessing.types';
-import { DEFAULT_POST_PROCESSING_CONFIG } from '@/components/projectEditor/rightPanels/constants/PostProcessing.constants';
+import type { PostProcessingConfig } from '@/components/ProjectEditor/rightPanels/types/PostProcessing.types';
+import { DEFAULT_POST_PROCESSING_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/PostProcessing.constants';
 
 interface PostProcessingState {
   config: PostProcessingConfig;

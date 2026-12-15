@@ -1,11 +1,12 @@
 /**
- * 场景设置组件 - 使用useThreeScene Hook
- * @author Cerror
- * @since 2025-08-22
+ * 场景设置组件 - 集成背景、阴影与内置程序化 HDRI / IBL 环境贴图预设
  */
 
 import React, { useEffect } from 'react';
+import { useThree } from '@react-three/fiber';
+import * as THREE from 'three';
 import { useThreeScene } from '@/hooks/three';
+import { getProceduralHdriTexture, type HdriPresetId } from '@/services/hdriPresets';
 
 export interface SceneSetupProps {
   backgroundColor: string;
@@ -19,28 +20,24 @@ export interface SceneSetupProps {
     skybox?: string;
   };
   environmentConfig?: {
-    type: 'none' | 'equirect' | 'cube';
+    type: 'none' | 'equirect' | 'cube' | 'preset';
+    preset?: HdriPresetId;
     map?: string;
     intensity: number;
   };
 }
 
-const SceneSetup: React.FC<SceneSetupProps> = ({ 
-  backgroundColor, 
-  enableFog, 
-  fogNear, 
-  fogFar, 
-  backgroundConfig, 
-  environmentConfig 
+const SceneSetup: React.FC<SceneSetupProps> = ({
+  backgroundColor,
+  enableFog,
+  fogNear,
+  fogFar,
+  backgroundConfig,
+  environmentConfig,
 }) => {
-  const {
-    setBackgroundColor,
-    setBackground,
-    setEnvironmentMap,
-    enableFog: setFog,
-    disableFog,
-    enableShadows,
-  } = useThreeScene({
+  const { gl, scene } = useThree();
+
+  const { setBackgroundColor, setBackground, setEnvironmentMap, enableShadows } = useThreeScene({
     backgroundColor,
     enableShadows: true,
     fog: enableFog
@@ -53,7 +50,6 @@ const SceneSetup: React.FC<SceneSetupProps> = ({
   });
 
   useEffect(() => {
-    // 应用背景配置
     if (backgroundConfig) {
       switch (backgroundConfig.type) {
         case 'color':
@@ -84,35 +80,42 @@ const SceneSetup: React.FC<SceneSetupProps> = ({
       setBackgroundColor(backgroundColor);
     }
 
-    // 应用环境配置
     if (environmentConfig) {
-      setEnvironmentMap(
-        environmentConfig.type,
-        environmentConfig.map,
-        environmentConfig.intensity
-      );
+      if (environmentConfig.type === 'preset') {
+        const presetId = environmentConfig.preset || 'studio-soft';
+        const envTex = getProceduralHdriTexture(gl, presetId);
+        scene.environment = envTex;
+        const intensity = environmentConfig.intensity ?? 1;
+        scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m: any) => {
+              if ('envMapIntensity' in m) {
+                m.envMapIntensity = intensity;
+                m.needsUpdate = true;
+              }
+            });
+          }
+        });
+      } else {
+        setEnvironmentMap(
+          environmentConfig.type,
+          environmentConfig.map,
+          environmentConfig.intensity
+        );
+      }
     }
-    
-    enableShadows();
 
-    // 雾效果由 WeatherManager 专门管理，这里不再处理
-    // if (enableFog) {
-    //   setFog('#cccccc', fogNear, fogFar);
-    // } else {
-    //   disableFog();
-    // }
+    enableShadows();
   }, [
+    gl,
+    scene,
     backgroundColor,
     backgroundConfig,
     environmentConfig,
-    enableFog,
-    fogNear,
-    fogFar,
     setBackgroundColor,
     setBackground,
     setEnvironmentMap,
-    setFog,
-    disableFog,
     enableShadows,
   ]);
 

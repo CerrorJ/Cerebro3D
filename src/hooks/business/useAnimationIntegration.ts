@@ -10,7 +10,7 @@ import { Object3D, AnimationClip } from 'three';
 import { useFileImport } from '../three/useFileImport';
 import { useAnimationControl } from '../three/useAnimationControl';
 import type { FileImportResult } from '../three/types';
-import type { AnimationItem } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 
 /**
  * 动画集成Hook选项

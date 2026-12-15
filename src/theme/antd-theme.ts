@@ -1,319 +1,177 @@
 /**
- * Ant Design 主题配置
- * 统一管理项目中所有 Ant Design 组件的样式主题
- * @author Cerror
- * @since 2025-07-12
+ * Ant Design 主题配置 - Neutral Dark Studio
+ * 面向专业 3D 创作工具的低干扰中性深色设计系统
  */
 
-import type { ThemeConfig } from 'antd';
+import { theme, type ThemeConfig } from 'antd';
 
-// 项目主色调配置
-const colors = {
-  primary: '#4facfe',
-  primaryHover: '#6db8ff',
-  primaryActive: '#2e8ce6',
-  
-  background: {
-    primary: '#1e2328',
-    secondary: '#252a31',
-    tertiary: '#2a2f36',
-  },
-  
-  text: {
-    primary: '#e1e8f0',
-    secondary: '#8892a0',
-    disabled: '#5a626c',
-  },
-  
-  border: {
-    primary: 'rgba(79, 172, 254, 0.4)',
-    secondary: 'rgba(79, 172, 254, 0.2)',
-    hover: 'rgba(79, 172, 254, 0.6)',
-  },
-  
-  success: '#52c41a',
-  warning: '#faad14',
-  error: '#ff4d4f',
-  info: '#1890ff',
-};
+export const studioPalette = {
+  // 中性深灰表面层级（参考 Blender / Spline / PlayCanvas）
+  bgApp: '#0f1012',
+  bgPanel: '#16181c',
+  bgSurface: '#1c1f25',
+  bgElevated: '#23272f',
+  bgHover: '#2b303a',
+  bgActive: '#323845',
 
-// Ant Design 主题配置
+  // 文字层级
+  textPrimary: '#e8eaef',
+  textSecondary: '#9aa2b1',
+  textMuted: '#687080',
+  textDisabled: '#4b5260',
+
+  // 细分割线（克制，无发光边框）
+  borderSubtle: 'rgba(255, 255, 255, 0.06)',
+  borderDefault: 'rgba(255, 255, 255, 0.1)',
+  borderStrong: 'rgba(255, 255, 255, 0.16)',
+
+  // 克制的工作室主色
+  accent: '#3b82f6',
+  accentHover: '#5294ff',
+  accentActive: '#2563eb',
+  accentSubtle: 'rgba(59, 130, 246, 0.16)',
+
+  // 语义色
+  success: '#22c55e',
+  warning: '#eab308',
+  error: '#ef4444',
+  info: '#3b82f6',
+} as const;
+
 export const antdTheme: ThemeConfig = {
+  algorithm: [theme.darkAlgorithm],
   token: {
-    // 基础色彩
-    colorPrimary: colors.primary,
-    colorSuccess: colors.success,
-    colorWarning: colors.warning,
-    colorError: colors.error,
-    colorInfo: colors.info,
-    
-    // 背景色
-    colorBgContainer: colors.background.secondary,
-    colorBgElevated: colors.background.secondary,
-    colorBgLayout: colors.background.primary,
-    colorBgSpotlight: colors.background.secondary,
-    
-    // 文字色
-    colorText: colors.text.primary,
-    colorTextSecondary: colors.text.secondary,
-    colorTextTertiary: colors.text.disabled,
-    colorTextQuaternary: colors.text.disabled,
-    
-    // 边框色
-    colorBorder: colors.border.primary,
-    colorBorderSecondary: colors.border.secondary,
-    
-    // 圆角
-    borderRadius: 8,
-    borderRadiusLG: 12,
-    borderRadiusSM: 6,
-    
-    // 阴影
-    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
-    boxShadowSecondary: '0 4px 16px rgba(0, 0, 0, 0.4)',
-    
-    // 字体
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-    fontSize: 14,
-    fontSizeLG: 16,
-    fontSizeSM: 12,
-    
-    // 间距
-    padding: 16,
-    paddingLG: 24,
-    paddingSM: 12,
-    paddingXS: 8,
-    
-    // 全局token增强 - 确保focus状态统一
-    colorPrimaryBorder: colors.primary,
-    colorPrimaryBorderHover: colors.primaryHover,
-    controlOutline: `2px solid ${colors.primary}20`, // 20为透明度
-    controlOutlineWidth: 2,
-    
-    // hover状态统一配置
-    controlItemBgHover: colors.background.tertiary,
-    controlItemBgActive: colors.background.tertiary,
-    
-    // 边框配置增强
-    lineWidth: 1,
-    lineWidthBold: 2,
+    colorPrimary: studioPalette.accent,
+    colorPrimaryHover: studioPalette.accentHover,
+    colorPrimaryActive: studioPalette.accentActive,
+    colorSuccess: studioPalette.success,
+    colorWarning: studioPalette.warning,
+    colorError: studioPalette.error,
+    colorInfo: studioPalette.info,
+
+    colorBgBase: studioPalette.bgApp,
+    colorBgLayout: studioPalette.bgApp,
+    colorBgContainer: studioPalette.bgSurface,
+    colorBgElevated: studioPalette.bgElevated,
+    colorBgSpotlight: '#2a2f3a',
+
+    colorText: studioPalette.textPrimary,
+    colorTextSecondary: studioPalette.textSecondary,
+    colorTextTertiary: studioPalette.textMuted,
+    colorTextQuaternary: studioPalette.textDisabled,
+
+    colorBorder: studioPalette.borderDefault,
+    colorBorderSecondary: studioPalette.borderSubtle,
+    colorSplit: studioPalette.borderSubtle,
+
+    borderRadius: 6,
+    borderRadiusLG: 8,
+    borderRadiusSM: 4,
+    borderRadiusXS: 3,
+
+    controlHeight: 28,
+    controlHeightSM: 24,
+    controlHeightLG: 34,
+
+    fontFamily:
+      'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif',
+    fontFamilyCode:
+      '"JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
+    fontSize: 12,
+    fontSizeSM: 11,
+    fontSizeLG: 14,
+
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+    boxShadowSecondary: '0 4px 12px rgba(0, 0, 0, 0.32)',
+    wireframe: false,
   },
-  
   components: {
-    // Modal 组件主题
-    Modal: {
-      contentBg: colors.background.primary,
-      headerBg: 'transparent',
-      titleColor: colors.text.primary,
-      colorIcon: colors.text.secondary,
-      colorIconHover: colors.text.primary,
-    },
-    
-    // Tabs 组件主题
-    Tabs: {
-      cardBg: colors.background.secondary,
-      itemColor: colors.text.secondary,
-      itemSelectedColor: colors.primary,
-      itemHoverColor: colors.primaryHover,
-      itemActiveColor: colors.primaryActive,
-      inkBarColor: colors.primary,
-      cardHeight: 40,
-    },
-    
-    // Button 组件主题
     Button: {
-      colorPrimary: colors.primary,
-      colorPrimaryHover: colors.primaryHover,
-      colorPrimaryActive: colors.primaryActive,
-      defaultBg: colors.background.secondary,
-      defaultColor: colors.text.primary,
-      defaultBorderColor: colors.border.primary,
-      defaultHoverBg: colors.background.tertiary,
-      defaultHoverColor: colors.text.primary,
-      defaultHoverBorderColor: colors.border.hover,
-      // 确保按钮文字颜色可见
-      colorText: colors.text.primary,
-      colorTextLightSolid: colors.text.primary,
+      defaultBg: studioPalette.bgSurface,
+      defaultBorderColor: studioPalette.borderDefault,
+      defaultColor: studioPalette.textPrimary,
+      defaultHoverBg: studioPalette.bgHover,
+      defaultHoverBorderColor: studioPalette.borderStrong,
+      defaultHoverColor: '#ffffff',
+      primaryShadow: 'none',
+      defaultShadow: 'none',
     },
-    
-    // Input 组件主题
     Input: {
-      colorBgContainer: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorTextPlaceholder: colors.text.disabled,
-      colorBorder: colors.border.primary,
-      activeBorderColor: colors.primary,
-      hoverBorderColor: colors.border.hover,
-      // 确保背景色始终是深色 - 增强配置
-      colorBgElevated: colors.background.secondary,
-      colorBgSpotlight: colors.background.secondary,
-      // focus状态样式修复 - 使用正确的token名称
-      colorPrimaryBorder: colors.primary,
-      colorPrimaryBorderHover: colors.primaryHover,
-      colorPrimaryActive: colors.primaryActive,
-      // 确保focus和active状态都使用主题色
-      colorPrimaryHover: colors.primaryHover,
+      colorBgContainer: '#121418',
+      hoverBorderColor: studioPalette.borderStrong,
+      activeBorderColor: studioPalette.accent,
+      activeShadow: '0 0 0 2px rgba(59, 130, 246, 0.18)',
     },
-    
-    // Select 组件主题
+    InputNumber: {
+      colorBgContainer: '#121418',
+      hoverBorderColor: studioPalette.borderStrong,
+      activeBorderColor: studioPalette.accent,
+      activeShadow: '0 0 0 2px rgba(59, 130, 246, 0.18)',
+      handleBg: studioPalette.bgSurface,
+      handleHoverColor: studioPalette.textPrimary,
+    },
     Select: {
-      colorBgContainer: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorTextPlaceholder: colors.text.disabled,
-      colorBorder: colors.border.primary,
-      activeBorderColor: colors.primary,
-      hoverBorderColor: colors.border.hover,
-      optionSelectedBg: colors.background.tertiary,
-      optionActiveBg: colors.background.tertiary,
-      // focus状态样式修复
-      colorPrimaryBorder: colors.primary,
-      colorPrimaryBorderHover: colors.primaryHover,
-      colorPrimaryActive: colors.primaryActive,
-      selectorBg: colors.background.secondary,
+      colorBgContainer: '#121418',
+      colorBgElevated: studioPalette.bgElevated,
+      optionSelectedBg: studioPalette.accentSubtle,
+      optionActiveBg: studioPalette.bgHover,
     },
-    
-    // Tree 组件主题
+    Collapse: {
+      headerBg: 'transparent',
+      contentBg: 'transparent',
+      headerPadding: '8px 10px',
+      contentPadding: '8px 10px 12px',
+    },
     Tree: {
       colorBgContainer: 'transparent',
-      colorText: colors.text.primary,
-      colorTextLightSolid: colors.text.secondary,
-      nodeSelectedBg: colors.background.tertiary,
-      nodeHoverBg: colors.background.secondary,
+      nodeSelectedBg: studioPalette.accentSubtle,
+      nodeHoverBg: 'rgba(255, 255, 255, 0.05)',
+      titleHeight: 28,
     },
-    
-    // Collapse 组件主题
-    Collapse: {
-      colorBgContainer: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorTextHeading: colors.text.primary,
-      colorBorder: colors.border.primary,
-      headerBg: colors.background.tertiary,
-      contentBg: colors.background.primary,
-      colorIcon: colors.primary,
-      colorIconHover: colors.primaryHover,
-      marginSM: 8,
+    Modal: {
+      contentBg: studioPalette.bgPanel,
+      headerBg: studioPalette.bgPanel,
+      footerBg: studioPalette.bgPanel,
     },
-    
-    // Upload 组件主题
-    Upload: {
-      colorPrimary: colors.primary,
-      colorPrimaryHover: colors.primaryHover,
-      colorText: colors.text.primary,
-      colorTextDescription: colors.text.secondary,
+    Dropdown: {
+      colorBgElevated: studioPalette.bgElevated,
+      controlItemBgHover: studioPalette.bgHover,
     },
-    
-    // Progress 组件主题
-    Progress: {
-      colorSuccess: colors.success,
-      colorInfo: colors.primary,
-      colorText: colors.text.primary,
-    },
-    
-    // Switch 组件主题
-    Switch: {
-      colorPrimary: colors.primary,
-      colorPrimaryHover: colors.primaryHover,
-      colorTextQuaternary: colors.text.disabled,
-    },
-    
-    // Typography 组件主题
-    Typography: {
-      colorText: colors.text.primary,
-      colorTextSecondary: colors.text.secondary,
-      colorTextDescription: colors.text.secondary,
-    },
-    
-    // Badge 组件主题
-    Badge: {
-      colorPrimary: colors.primary,
-      colorError: colors.error,
-      colorSuccess: colors.success,
-    },
-    
-    // List 组件主题
-    List: {
-      colorText: colors.text.primary,
-      colorTextDescription: colors.text.secondary,
-      colorBorderSecondary: colors.border.secondary,
-    },
-    
-    // Tooltip 组件主题
     Tooltip: {
-      colorBgSpotlight: colors.background.tertiary,
-      colorTextLightSolid: colors.text.primary,
+      colorBgSpotlight: '#272b34',
+      colorTextLightSolid: studioPalette.textPrimary,
+      fontSize: 11,
     },
-    
-    // Popconfirm 组件主题
-    Popconfirm: {
-      colorBgElevated: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorWarning: colors.warning,
-    },
-    
-    // Divider 组件主题
-    Divider: {
-      colorSplit: colors.border.secondary,
-      colorText: colors.text.secondary,
-    },
-    
-    // Space 组件主题
-    Space: {
-      // Space 组件主要通过 token 控制
-    },
-    
-    // Checkbox 组件主题
-    Checkbox: {
-      colorPrimary: colors.primary,
-      colorPrimaryHover: colors.primaryHover,
-      colorBgContainer: colors.background.secondary,
-      colorBorder: colors.border.primary,
-    },
-    
-    // Radio 组件主题
-    Radio: {
-      colorPrimary: colors.primary,
-      colorPrimaryHover: colors.primaryHover,
-      colorBgContainer: colors.background.secondary,
-      colorBorder: colors.border.primary,
-    },
-    
-    // Slider 组件主题
     Slider: {
-      colorPrimary: colors.primary,
-      colorPrimaryBorderHover: colors.primaryHover,
-      trackBg: colors.background.tertiary,
-      trackHoverBg: colors.background.tertiary,
-      railBg: colors.background.secondary,
-      railHoverBg: colors.background.secondary,
+      railBg: '#272b34',
+      railHoverBg: '#323744',
+      trackBg: studioPalette.accent,
+      trackHoverBg: studioPalette.accentHover,
+      handleColor: '#e8eaef',
+      handleActiveColor: studioPalette.accent,
+      handleSize: 10,
+      handleSizeHover: 12,
     },
-    
-    // InputNumber 组件主题
-    InputNumber: {
-      colorBgContainer: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorBorder: colors.border.primary,
-      activeBorderColor: colors.primary,
-      hoverBorderColor: colors.border.hover,
-      // focus状态样式修复
-      colorPrimaryBorder: colors.primary,
-      colorPrimaryBorderHover: colors.primaryHover,
-      colorPrimaryActive: colors.primaryActive,
-      // 控制按钮样式
-      handleHoverColor: colors.primaryHover,
-      handleBorderColor: colors.border.primary,
-      colorTextPlaceholder: colors.text.disabled,
+    Switch: {
+      colorPrimary: studioPalette.accent,
+      colorPrimaryHover: studioPalette.accentHover,
+      trackHeightSM: 16,
+      trackMinWidthSM: 28,
     },
-    
-    // ColorPicker 组件主题
-    ColorPicker: {
-      colorBgElevated: colors.background.secondary,
-      colorText: colors.text.primary,
-      colorBorder: colors.border.primary,
+    Segmented: {
+      trackBg: '#121418',
+      itemSelectedBg: studioPalette.bgElevated,
+      itemColor: studioPalette.textSecondary,
+      itemSelectedColor: studioPalette.textPrimary,
+      itemHoverColor: studioPalette.textPrimary,
+    },
+    Tabs: {
+      inkBarColor: studioPalette.accent,
+      itemSelectedColor: studioPalette.textPrimary,
+      itemColor: studioPalette.textSecondary,
+      itemHoverColor: studioPalette.textPrimary,
     },
   },
-  
-  // 算法配置 - 使用暗色主题算法
-  algorithm: [],
 };
 
 export default antdTheme;

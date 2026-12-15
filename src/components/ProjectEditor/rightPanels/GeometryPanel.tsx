@@ -7,7 +7,9 @@ import {
   Divider,
   Checkbox,
   Tooltip,
-  Collapse
+  Collapse,
+  Slider,
+  InputNumber,
 } from 'antd';
 import {
   ReloadOutlined,
@@ -17,10 +19,12 @@ import {
   BoxPlotOutlined,
   BarChartOutlined,
   BranchesOutlined,
-  CompressOutlined
+  CompressOutlined,
+  ControlOutlined,
 } from '@ant-design/icons';
 import type { GeometryPanelProps } from './types/GeometryPanel.types';
 import { GEOMETRY_TYPE_OPTIONS } from './constants';
+import { PARAMETRIC_FIELD_SCHEMAS } from '@/services/primitiveFactory';
 import './styles/GeometryPanel.scss';
 import { RButton, RInput, RSelect } from '@/components/common/recordable';
 import { useRecord } from '@/hooks/common/useRecord';
@@ -42,6 +46,9 @@ const GeometryPanel: React.FC<GeometryPanelProps> = ({
   onComputeVertexNormals,
   onCenter,
   onRefreshBounds,
+  parametricKind,
+  parametricParams,
+  onParametricChange,
 }) => {
   const record = useRecord('几何');
 
@@ -100,11 +107,60 @@ const GeometryPanel: React.FC<GeometryPanelProps> = ({
   }
 
   const { info, attributes, morphSettings, bounds, stats } = geometryState;
+  const parametricFields = parametricKind ? PARAMETRIC_FIELD_SCHEMAS[parametricKind] || [] : [];
 
   return (
     <div className="geometry-panel">
       <Collapse
         items={[
+          ...(parametricFields.length > 0 && parametricParams
+            ? [
+                {
+                  key: 'parametric',
+                  label: (
+                    <div className="panel-header">
+                      <ControlOutlined className="panel-icon" />
+                      <span>参数化尺寸 (实时重建)</span>
+                    </div>
+                  ),
+                  children: (
+                    <div className="parametric-section" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {parametricFields.map((field) => {
+                        const val = parametricParams[field.key] ?? field.min;
+                        return (
+                          <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <Text className="info-label">{field.label}</Text>
+                              <InputNumber
+                                size="small"
+                                min={field.min}
+                                max={field.max}
+                                step={field.step}
+                                value={val}
+                                style={{ width: 72 }}
+                                onChange={(v) => {
+                                  if (typeof v === 'number' && !Number.isNaN(v)) {
+                                    onParametricChange?.(field.key, v);
+                                  }
+                                }}
+                              />
+                            </div>
+                            <Slider
+                              min={field.min}
+                              max={field.max}
+                              step={field.step}
+                              value={val}
+                              tooltip={{ open: false }}
+                              onChange={(v) => onParametricChange?.(field.key, v)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ),
+                },
+              ]
+            : []),
           // 基本信息
           {
             key: 'basic',
@@ -263,56 +319,79 @@ const GeometryPanel: React.FC<GeometryPanelProps> = ({
             label: (
               <div className="panel-header">
                 <BranchesOutlined className="panel-icon" />
-                <span>Morph Attributes</span>
+                <span>变形目标 (Morph)</span>
               </div>
             ),
             children: (
               <div className="morph-attributes">
-                <div className="morph-list">
-                  {Object.entries(morphSettings.morphAttributes).map(([key, value]) => (
-                    <div key={key} className="morph-row">
-                      <Text className="morph-label">{key}</Text>
-                      <Checkbox
-                        checked={value}
-                        onChange={(e) => handleMorphAttributeChange(key, e.target.checked)}
-                      />
+                {Object.values(morphSettings.morphAttributes).some(Boolean) ? (
+                  <>
+                    <div className="morph-list">
+                      {Object.entries(morphSettings.morphAttributes)
+                        .filter(([, value]) => Boolean(value))
+                        .map(([key, value]) => (
+                          <div key={key} className="morph-row">
+                            <Text className="morph-label">{key}</Text>
+                            <Checkbox
+                              checked={value}
+                              onChange={(e) => handleMorphAttributeChange(key, e.target.checked)}
+                            />
+                          </div>
+                        ))}
                     </div>
-                  ))}
-                </div>
-                
-                <Divider className="morph-divider" />
-                
-                <div className="morph-relative">
-                  <Checkbox
-                    checked={morphSettings.morphRelative}
-                    onChange={(e) => handleMorphRelativeChange(e.target.checked)}
-                  >
-                    Morph Relative
-                  </Checkbox>
-                </div>
+                    <Divider className="morph-divider" />
+                    <div className="morph-relative">
+                      <Checkbox
+                        checked={morphSettings.morphRelative}
+                        onChange={(e) => handleMorphRelativeChange(e.target.checked)}
+                      >
+                        相对变形模式 (Morph Relative)
+                      </Checkbox>
+                    </div>
+                  </>
+                ) : (
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    当前几何体不包含变形目标（Morph Targets）
+                  </Text>
+                )}
               </div>
             ),
           },
-          // 界限
+          // 界限与统计
           {
             key: 'bounds',
             label: (
               <div className="panel-header">
                 <CompressOutlined className="panel-icon" />
-                <span>界限</span>
+                <span>包围盒与统计</span>
               </div>
             ),
             children: (
               <div className="geometry-bounds">
-                <div className="bounds-values">
-                  <div className="bounds-row">
-                    <Text className="bounds-value">{formatNumber(bounds.min.x)}</Text>
+                <div className="geometry-stats">
+                  <div className="stats-row">
+                    <Text className="stats-label">尺寸 (W×H×D)</Text>
+                    <Text className="stats-value tabular-nums">
+                      {bounds.size.x} × {bounds.size.y} × {bounds.size.z}
+                    </Text>
                   </div>
-                  <div className="bounds-row">
-                    <Text className="bounds-value">{formatNumber(bounds.max.x)}</Text>
+                  <div className="stats-row">
+                    <Text className="stats-label">中心 (Center)</Text>
+                    <Text className="stats-value tabular-nums">
+                      {bounds.center.x}, {bounds.center.y}, {bounds.center.z}
+                    </Text>
                   </div>
-                  <div className="bounds-row">
-                    <Text className="bounds-value">{formatNumber(bounds.size.x)}</Text>
+                  <div className="stats-row">
+                    <Text className="stats-label">最小边界 (Min)</Text>
+                    <Text className="stats-value tabular-nums">
+                      {bounds.min.x}, {bounds.min.y}, {bounds.min.z}
+                    </Text>
+                  </div>
+                  <div className="stats-row">
+                    <Text className="stats-label">最大边界 (Max)</Text>
+                    <Text className="stats-value tabular-nums">
+                      {bounds.max.x}, {bounds.max.y}, {bounds.max.z}
+                    </Text>
                   </div>
                 </div>
                 
@@ -322,26 +401,26 @@ const GeometryPanel: React.FC<GeometryPanelProps> = ({
                 <div className="geometry-stats">
                   <div className="stats-row">
                     <Text className="stats-label">顶点数</Text>
-                    <Text className="stats-value">{formatNumber(stats.vertices)}</Text>
+                    <Text className="stats-value tabular-nums">{formatNumber(stats.vertices)}</Text>
                   </div>
                   <div className="stats-row">
                     <Text className="stats-label">面数</Text>
-                    <Text className="stats-value">{formatNumber(stats.faces)}</Text>
+                    <Text className="stats-value tabular-nums">{formatNumber(stats.faces)}</Text>
                   </div>
                   <div className="stats-row">
                     <Text className="stats-label">三角形</Text>
-                    <Text className="stats-value">{formatNumber(stats.triangles)}</Text>
+                    <Text className="stats-value tabular-nums">{formatNumber(stats.triangles)}</Text>
                   </div>
                   <div className="stats-row">
-                    <Text className="stats-label">组数</Text>
-                    <Text className="stats-value">{formatNumber(stats.groups)}</Text>
+                    <Text className="stats-label">材质组</Text>
+                    <Text className="stats-value tabular-nums">{formatNumber(stats.groups)}</Text>
                   </div>
                 </div>
               </div>
             ),
           },
         ]}
-        defaultActiveKey={['basic', 'operations', 'attributes', 'morph', 'bounds']}
+        defaultActiveKey={['parametric', 'basic', 'operations', 'attributes', 'bounds']}
         ghost
         size="small"
       />

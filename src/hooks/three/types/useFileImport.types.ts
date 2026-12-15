@@ -1,5 +1,5 @@
 import { Object3D, Vector3, AnimationClip } from 'three';
-import type { AnimationItem } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 
 /**
  * 文件导入结果接口

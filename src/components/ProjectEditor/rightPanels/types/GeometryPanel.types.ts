@@ -171,4 +171,8 @@ export interface GeometryPanelProps {
   onRefreshBounds?: () => void;
   // 自定义数据变更回调
   onCustomDataChange?: (customData: Record<string, any>) => void;
+  // 参数化几何类型与参数
+  parametricKind?: import('@/services/primitiveFactory').PrimitiveType | null;
+  parametricParams?: Record<string, number> | null;
+  onParametricChange?: (key: string, value: number) => void;
 } 

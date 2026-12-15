@@ -1,137 +1,174 @@
+/**
+ * 底部工作台抽屉（资产库 / 动画时间轴 / 控制台）
+ */
+
 import React, { useState, useCallback } from 'react';
-import type { 
-  BottomPanelProps, 
-  BottomPanelType,
-  AnimationEditorState,
-} from './types';
-import BottomPanelHeader from './BottomPanelHeader';
+import {
+  AppstoreOutlined,
+  PlaySquareOutlined,
+  CodeOutlined,
+  DownOutlined,
+  UpOutlined,
+} from '@ant-design/icons';
+import type { BottomPanelProps, BottomPanelType } from './types';
+import type { BuiltinAssetKind } from '@/services/primitiveFactory';
+import type { SceneLightKind } from '@/services/interactionEngine';
+import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 import AssetsPanel from './AssetsPanel';
 import AnimationTimeline from './AnimationTimeline';
 import ConsolePanel from './ConsolePanel';
 import './styles/BottomPanel.scss';
 
-/**
- * 底部面板组件
- * 提供资源中心、动画编辑器和日志三个功能模块的切换和显示
- * @author Cerror
- * @since 2025-06-25
- */
-const BottomPanel: React.FC<BottomPanelProps> = ({
+export interface StudioBottomPanelProps extends BottomPanelProps {
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
+  hasSelectedObject?: boolean;
+  onAddBuiltinObject?: (kind: BuiltinAssetKind) => void;
+  onApplyMaterialPreset?: (presetId: string) => void;
+  onOpenImport?: () => void;
+  onOpenTextModal?: () => void;
+  onOpenSVGModal?: () => void;
+  onAddBuiltinSVG?: (presetId: string) => void;
+  onAddSceneLight?: (kind: SceneLightKind) => void;
+  animations?: AnimationItem[];
+  selectedAnimationId?: string | null;
+  playbackSpeed?: number;
+  onSelectAnimation?: (id: string) => void;
+  onAnimationPlay?: (id: string, loop?: boolean) => void;
+  onAnimationPause?: (id: string) => void;
+  onAnimationStop?: (id: string) => void;
+  onAnimationDelete?: (id: string) => void;
+  onProgressChange?: (id: string, progress: number) => void;
+  onSpeedChange?: (speed: number) => void;
+  onCreateTurntableAnimation?: () => void;
+  onClearLogs?: () => void;
+}
+
+const BottomPanel: React.FC<StudioBottomPanelProps> = ({
   defaultActiveType = 'assets',
   onTypeChange,
-  height = 300,
+  height = 200,
   logs = [],
+  isCollapsed: externalCollapsed,
+  onToggleCollapse,
+  hasSelectedObject,
+  onAddBuiltinObject,
+  onApplyMaterialPreset,
+  onOpenImport,
+  onOpenTextModal,
+  onOpenSVGModal,
+  onAddBuiltinSVG,
+  onAddSceneLight,
+  animations = [],
+  selectedAnimationId,
+  playbackSpeed,
+  onSelectAnimation,
+  onAnimationPlay,
+  onAnimationPause,
+  onAnimationStop,
+  onAnimationDelete,
+  onProgressChange,
+  onSpeedChange,
+  onCreateTurntableAnimation,
+  onClearLogs,
 }) => {
-  // 当高度为0时，面板处于收起状态
-  const isCollapsed = height <= 40;
+  const isCollapsed = externalCollapsed ?? height <= 38;
   const [activeType, setActiveType] = useState<BottomPanelType>(defaultActiveType);
 
-  // 动画编辑器状态（仅用于头部控制）
-  const [animationEditorState, setAnimationEditorState] = useState<AnimationEditorState>({
-    playState: 'stopped',
-    currentTime: 0,
-    duration: 0,
-    currentFrame: 0,
-    totalFrames: 0,
-    frameRate: 30,
-    hasSelectedObject: false
-  });
+  const handleSelectTab = useCallback(
+    (type: BottomPanelType) => {
+      setActiveType(type);
+      onTypeChange?.(type);
+      if (isCollapsed && onToggleCollapse) {
+        onToggleCollapse();
+      }
+    },
+    [onTypeChange, isCollapsed, onToggleCollapse]
+  );
 
-  /**
-   * 处理面板类型切换
-   * @param type 面板类型
-   */
-  const handleTypeChange = useCallback((type: BottomPanelType) => {
-    setActiveType(type);
-    onTypeChange?.(type);
-  }, [onTypeChange]);
-
-  /**
-   * 处理动画播放/暂停
-   */
-  const handleAnimationPlayPause = useCallback(() => {
-    setAnimationEditorState(prev => ({
-      ...prev,
-      playState: prev.playState === 'playing' ? 'paused' : 'playing'
-    }));
-  }, []);
-
-  /**
-   * 处理上一帧
-   */
-  const handlePreviousFrame = useCallback(() => {
-    setAnimationEditorState(prev => ({
-      ...prev,
-      currentFrame: Math.max(0, prev.currentFrame - 1),
-      currentTime: Math.max(0, (prev.currentFrame - 1) / prev.frameRate)
-    }));
-  }, []);
-
-  /**
-   * 处理下一帧
-   */
-  const handleNextFrame = useCallback(() => {
-    setAnimationEditorState(prev => ({
-      ...prev,
-      currentFrame: Math.min(prev.totalFrames, prev.currentFrame + 1),
-      currentTime: Math.min(prev.duration, (prev.currentFrame + 1) / prev.frameRate)
-    }));
-  }, []);
-
-  /**
-   * 格式化时间显示
-   * @param seconds 秒数
-   * @returns 格式化的时间字符串 (HH:MM:SS)
-   */
-  const formatTime = useCallback((seconds: number): string => {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  }, []);
-
-  /**
-   * 渲染内容区域
-   * @param type 面板类型
-   * @returns 对应的内容组件
-   */
-  const renderContent = (type: BottomPanelType) => {
-    switch (type) {
-      case 'assets':
-        return <AssetsPanel />;
-      
-      case 'animation':
-        return <AnimationTimeline />;
-      
-      case 'console':
-        return <ConsolePanel logs={logs} />;
-      
-      default:
-        return null;
-    }
-  };
+  const tabs: { key: BottomPanelType; label: string; icon: React.ReactNode; count?: number }[] = [
+    { key: 'assets', label: '资产库', icon: <AppstoreOutlined /> },
+    {
+      key: 'animation',
+      label: '动画时间轴',
+      icon: <PlaySquareOutlined />,
+      count: animations.length > 0 ? animations.length : undefined,
+    },
+    {
+      key: 'console',
+      label: '控制台',
+      icon: <CodeOutlined />,
+      count: logs.length > 0 ? logs.length : undefined,
+    },
+  ];
 
   return (
-    <div className="bottom-panel" style={{ height }}>
-      {/* 面板头部 */}
-      <BottomPanelHeader
-        activeType={activeType}
-        onTypeChange={handleTypeChange}
-        animationState={animationEditorState}
-        onAnimationPlayPause={handleAnimationPlayPause}
-        onPreviousFrame={handlePreviousFrame}
-        onNextFrame={handleNextFrame}
-        formatTime={formatTime}
-      />
+    <div className="studio-bottom-panel" style={{ height }}>
+      <div className="studio-bottom-panel__header">
+        <div className="bottom-tabs">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              className={`bottom-tab-btn ${activeType === tab.key && !isCollapsed ? 'is-active' : ''}`}
+              onClick={() => handleSelectTab(tab.key)}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.count !== undefined && (
+                <span className="bottom-tab-count tabular-nums">{tab.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
 
-      {/* 面板内容 - 收起状态时隐藏 */}
+        {onToggleCollapse && (
+          <button
+            className="bottom-collapse-btn"
+            onClick={onToggleCollapse}
+            title={isCollapsed ? '展开底部面板' : '收起底部面板'}
+          >
+            {isCollapsed ? <UpOutlined /> : <DownOutlined />}
+          </button>
+        )}
+      </div>
+
       {!isCollapsed && (
-        <div className="bottom-panel__content">
-          {renderContent(activeType)}
+        <div className="studio-bottom-panel__body">
+          {activeType === 'assets' && (
+            <AssetsPanel
+              hasSelectedObject={hasSelectedObject}
+              onAddBuiltinObject={onAddBuiltinObject}
+              onApplyMaterialPreset={onApplyMaterialPreset}
+              onOpenImport={onOpenImport}
+              onOpenTextModal={onOpenTextModal}
+              onOpenSVGModal={onOpenSVGModal}
+              onAddBuiltinSVG={onAddBuiltinSVG}
+              onAddSceneLight={onAddSceneLight}
+            />
+          )}
+          {activeType === 'animation' && (
+            <AnimationTimeline
+              animations={animations}
+              selectedAnimationId={selectedAnimationId}
+              playbackSpeed={playbackSpeed}
+              hasSelectedObject={hasSelectedObject}
+              onSelectAnimation={onSelectAnimation}
+              onPlay={onAnimationPlay}
+              onPause={onAnimationPause}
+              onStop={onAnimationStop}
+              onDelete={onAnimationDelete}
+              onProgressChange={onProgressChange}
+              onSpeedChange={onSpeedChange}
+              onCreateTurntableAnimation={onCreateTurntableAnimation}
+            />
+          )}
+          {activeType === 'console' && (
+            <ConsolePanel logs={logs} onClearLogs={onClearLogs} />
+          )}
         </div>
       )}
     </div>
   );
 };
 
-export default BottomPanel; 
+export default BottomPanel;

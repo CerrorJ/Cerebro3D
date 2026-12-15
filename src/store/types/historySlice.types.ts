@@ -8,7 +8,7 @@ import type {
   HistoryActionType,
   HistoryTargetType,
   HistoryFilter,
-} from '@/components/projectEditor/rightPanels/types/HistoryPanel.types';
+} from '@/components/ProjectEditor/rightPanels/types/HistoryPanel.types';
 
 /**
  * 日志级别

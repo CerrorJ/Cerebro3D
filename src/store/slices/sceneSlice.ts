@@ -6,12 +6,12 @@
  */
 
 import { createSlice, PayloadAction, nanoid } from '@reduxjs/toolkit';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
-import type { CanvasSettings } from '@/components/projectEditor/viewport/types';
-import type { CameraConfiguration, SceneConfiguration } from '@/components/projectEditor/rightPanels/types';
-import type { WeatherConfig } from '@/components/projectEditor/rightPanels/types/WeatherConfig.types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
+import type { CanvasSettings } from '@/components/ProjectEditor/viewport/types';
+import type { CameraConfiguration, SceneConfiguration } from '@/components/ProjectEditor/rightPanels/types';
+import type { WeatherConfig } from '@/components/ProjectEditor/rightPanels/types/WeatherConfig.types';
 import type { SceneState } from '@/store/types/sceneSlice.types';
-import { DEFAULT_WEATHER_CONFIG } from '@/components/projectEditor/rightPanels/constants/WeatherConfig.constants';
+import { DEFAULT_WEATHER_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/WeatherConfig.constants';
 
 /**
  * 默认画布设置
@@ -83,15 +83,26 @@ const initialState: SceneState = {
     },
   ],
   selectedNodeId: null,
+  selectedNodeIds: [],
+  isolatedNodeId: null,
   canvasSettings: DEFAULT_CANVAS_SETTINGS,
   currentView: 'perspective',
   cameraPosition: [6, 4, 6],
   cameraTarget: [0, 0, 0],
   cameraConfig: DEFAULT_CAMERA_CONFIG,
   sceneConfig: {
-    background: { type: 'color', value: '#2a2a2a', color: '#2a2a2a' },
-    environment: { type: 'none', map: undefined, intensity: 1 },
+    background: { type: 'color', value: '#16181d', color: '#16181d' },
+    environment: { type: 'preset', preset: 'studio-soft', map: undefined, intensity: 1 },
     helpers: { enabled: true, axes: true, cameraHelper: false, lightHelper: false },
+    studioStage: {
+      contactShadows: true,
+      shadowOpacity: 0.52,
+      shadowBlur: 2.2,
+      reflectiveFloor: false,
+      reflectorMirror: 0.48,
+      reflectorRoughness: 0.35,
+      reflectorColor: '#171a21',
+    },
   },
   weatherConfig: DEFAULT_WEATHER_CONFIG,
   isLoading: false,
@@ -164,8 +175,9 @@ const sceneSlice = createSlice({
       state.nodes = removeFromNodes(state.nodes);
       
       // 如果删除的是选中节点，清除选择
+      state.selectedNodeIds = state.selectedNodeIds.filter((id) => id !== nodeId);
       if (state.selectedNodeId === nodeId) {
-        state.selectedNodeId = null;
+        state.selectedNodeId = state.selectedNodeIds[state.selectedNodeIds.length - 1] || null;
       }
     },
 
@@ -229,10 +241,146 @@ const sceneSlice = createSlice({
     },
 
     /**
-     * 选择节点
+     * 切换节点锁定状态（锁定后视口点击不可误选）
+     */
+    toggleNodeLock: (state, action: PayloadAction<string>) => {
+      const nodeId = action.payload;
+      const walk = (nodes: SceneNode[]): boolean => {
+        for (const node of nodes) {
+          if (node.id === nodeId) {
+            node.locked = !node.locked;
+            return true;
+          }
+          if (node.children && walk(node.children)) return true;
+        }
+        return false;
+      };
+      walk(state.nodes);
+    },
+
+    /**
+     * 设置或退出孤立查看模式
+     */
+    setIsolatedNode: (state, action: PayloadAction<string | null>) => {
+      state.isolatedNodeId = action.payload;
+    },
+
+    /**
+     * 选择单个节点（清空多选）
      */
     selectNode: (state, action: PayloadAction<string | null>) => {
       state.selectedNodeId = action.payload;
+      state.selectedNodeIds = action.payload ? [action.payload] : [];
+    },
+
+    /**
+     * 切换节点多选状态（Ctrl/Shift 点击）
+     */
+    toggleNodeSelection: (state, action: PayloadAction<string>) => {
+      const id = action.payload;
+      const exists = state.selectedNodeIds.includes(id);
+      if (exists) {
+        state.selectedNodeIds = state.selectedNodeIds.filter((x) => x !== id);
+        state.selectedNodeId = state.selectedNodeIds[state.selectedNodeIds.length - 1] || null;
+      } else {
+        state.selectedNodeIds.push(id);
+        state.selectedNodeId = id;
+      }
+    },
+
+    /**
+     * 批量设置选中节点列表
+     */
+    setSelectedNodes: (state, action: PayloadAction<string[]>) => {
+      state.selectedNodeIds = action.payload;
+      state.selectedNodeId = action.payload[action.payload.length - 1] || null;
+    },
+
+    /**
+     * 场景树拖拽移动/重排节点层级
+     */
+    reparentSceneNode: (
+      state,
+      action: PayloadAction<{
+        dragNodeId: string;
+        targetNodeId: string;
+        dropToGap: boolean;
+        dropPosition: number;
+      }>
+    ) => {
+      const { dragNodeId, targetNodeId, dropToGap, dropPosition } = action.payload;
+      if (dragNodeId === targetNodeId || dragNodeId === 'scene') return;
+
+      let draggedNode: SceneNode | null = null;
+
+      // 防止将父节点拖入自己的子孙节点中
+      const containsDescendant = (node: SceneNode, id: string): boolean => {
+        if (node.id === id) return true;
+        return Boolean(node.children?.some((c) => containsDescendant(c, id)));
+      };
+
+      const findById = (list: SceneNode[], id: string): SceneNode | null => {
+        for (const n of list) {
+          if (n.id === id) return n;
+          if (n.children) {
+            const f = findById(n.children, id);
+            if (f) return f;
+          }
+        }
+        return null;
+      };
+
+      const candidate = findById(state.nodes, dragNodeId);
+      if (!candidate || containsDescendant(candidate, targetNodeId)) return;
+
+      // 从原位置摘除
+      const detach = (list: SceneNode[]): SceneNode[] =>
+        list.filter((n) => {
+          if (n.id === dragNodeId) {
+            draggedNode = n;
+            return false;
+          }
+          if (n.children) {
+            n.children = detach(n.children);
+          }
+          return true;
+        });
+
+      state.nodes = detach(state.nodes);
+      if (!draggedNode) return;
+
+      const nodeToInsert = draggedNode;
+
+      if (!dropToGap) {
+        // 放入 targetNode 内部成为子节点
+        const target = findById(state.nodes, targetNodeId);
+        if (target) {
+          target.children = target.children || [];
+          target.children.push(nodeToInsert);
+          target.expanded = true;
+        }
+      } else {
+        // 插入到 targetNode 的同级前或后
+        const insertSibling = (list: SceneNode[]): boolean => {
+          const idx = list.findIndex((n) => n.id === targetNodeId);
+          if (idx >= 0) {
+            const insertIdx = dropPosition < 0 ? idx : idx + 1;
+            list.splice(insertIdx, 0, nodeToInsert);
+            return true;
+          }
+          for (const n of list) {
+            if (n.children && insertSibling(n.children)) return true;
+          }
+          return false;
+        };
+        if (!insertSibling(state.nodes)) {
+          const root = state.nodes[0];
+          if (root) {
+            root.children = root.children || [];
+            root.children.push(nodeToInsert);
+          }
+        }
+      }
     },
 
     /**
@@ -369,6 +517,8 @@ const sceneSlice = createSlice({
       
       // 清除选择（因为用户对象都被移除了）
       state.selectedNodeId = null;
+      state.selectedNodeIds = [];
+      state.isolatedNodeId = null;
     },
   },
 });
@@ -379,7 +529,12 @@ export const {
   removeSceneNode,
   updateSceneNode,
   toggleNodeVisibility,
+  toggleNodeLock,
+  setIsolatedNode,
   selectNode,
+  toggleNodeSelection,
+  setSelectedNodes,
+  reparentSceneNode,
   updateCanvasSettings,
   setCurrentView,
   updateCameraConfig,

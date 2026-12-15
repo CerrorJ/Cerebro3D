@@ -13,8 +13,8 @@ import {
   PointLightConfig,
   SpotLightConfig,
   Vector3,
-} from '@/components/projectEditor/rightPanels/types/LightingConfig.types';
-import { DEFAULT_LIGHTING_CONFIG } from '@/components/projectEditor/rightPanels/constants/LightingConfig.constants';
+} from '@/components/ProjectEditor/rightPanels/types/LightingConfig.types';
+import { DEFAULT_LIGHTING_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/LightingConfig.constants';
 
 interface LightingState {
   config: LightingConfig;

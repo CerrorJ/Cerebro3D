@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { WeatherManager } from './services';
-import type { WeatherConfig } from '@/components/projectEditor/rightPanels/types/WeatherConfig.types';
+import type { WeatherConfig } from '@/components/ProjectEditor/rightPanels/types/WeatherConfig.types';
 
 /**
  * 天气管理Hook

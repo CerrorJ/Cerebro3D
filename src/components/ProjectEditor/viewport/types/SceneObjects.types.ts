@@ -4,7 +4,7 @@
  * @description SceneObjects 组件类型定义
  */
 
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
 import type { Scene3DService } from '@/hooks/three/services';
 import type { PickedObject } from '@/hooks/three/types';
 import type { SelectionState } from './canvasControls.types';
@@ -18,6 +18,10 @@ export interface SceneObjectsProps {
   onEmptySpacePicked?: () => void;
   // 选择状态（控制拾取粒度）
   selectionState?: SelectionState;
+  // 交互预览模式
+  previewMode?: boolean;
+  onPreviewClick?: (objectId: string) => void;
+  onPreviewHover?: (objectId: string, hovered: boolean) => void;
 }
 
 export interface SceneObjectProps {
@@ -28,4 +32,8 @@ export interface SceneObjectProps {
   onObjectPicked?: (pickedObject: PickedObject) => void;
   // 创建对象点击处理器的函数
   createObjectClickHandler?: (objectId: string) => (event: any) => void;
+  // 交互预览模式
+  previewMode?: boolean;
+  onPreviewClick?: (objectId: string) => void;
+  onPreviewHover?: (objectId: string, hovered: boolean) => void;
 }

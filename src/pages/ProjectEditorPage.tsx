@@ -1,6 +1,33 @@
-import React, { useCallback, useState, useEffect } from 'react';
+/**
+ * Cerebro3D Studio 主编辑器页面（Pro 完整版）
+ * 集成全部基础基本功与专业亮点：
+ * - 对象锁定 / 孤立查看(/) / 参数化几何重建 / 大纲光源真联动与 3D 灯光辅助器
+ * - 视口直接拖放导入模型 / 3D 视口右键菜单 / Shift+点击多选 / 着色模式(PBR/素模/线框/法线)
+ * - 相机机位书签与巡游 / 3D 热点标注 / 空间两点测距标尺
+ * - 透明底高清 PNG / 360° 展示视频 WebM / 独立可分享 HTML 网页导出 / IndexedDB 二进制持久化
+ * - 全局 Ctrl+K 命令面板 / 定时自动保存与离开防丢失提醒
+ */
+
+import React, { useCallback, useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { App } from 'antd';
+import { App, Modal, Input, Slider, Switch, ColorPicker, Button, Segmented, Upload } from 'antd';
+import type { MenuProps } from 'antd';
+import {
+  AimOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  LockOutlined,
+  UnlockOutlined,
+  BorderOuterOutlined,
+  VerticalAlignBottomOutlined,
+  EyeInvisibleOutlined,
+  SearchOutlined,
+  HomeOutlined,
+  PlusOutlined,
+  UploadOutlined,
+  DownloadOutlined,
+} from '@ant-design/icons';
+import * as THREE from 'three';
 import {
   Toolbar,
   SceneTree,
@@ -8,541 +35,2691 @@ import {
   ResizablePanel,
   RightSidebar,
   BottomPanel,
-} from '@/components/projectEditor';
-import ImportPanel from '@/components/projectEditor/topToolbar/ImportPanel';
+} from '@/components/ProjectEditor';
+import ImportPanel from '@/components/ProjectEditor/topToolbar/ImportPanel';
+import { CommandPalette, type CommandPaletteItem } from '@/components/ProjectEditor/CommandPalette';
 import type {
   RightSidebarTabType,
   BottomPanelType,
-} from '@/components/projectEditor/types';
-import { ProjectEditorPageProps } from './types';
-import {
-  DEFAULT_PANEL_CONFIG,
-  RIGHT_TOOLBAR_ACTIONS,
-  getLeftToolbarActions,
-} from './constants';
+} from '@/components/ProjectEditor/types';
+import type { CameraControlRef } from '@/components/ProjectEditor/viewport/types/viewportScene.types';
+import type {
+  ShadingMode,
+  MeasurePoint,
+  ViewportExportHandle,
+} from '@/components/ProjectEditor/viewport/components/ViewportEnhancements';
+import type {
+  SceneNode,
+  NodeDropPayload,
+  AlignMode,
+} from '@/components/ProjectEditor/sceneTree/types';
+import type { ProjectEditorPageProps } from './types';
 import { extractModelStructure } from '@/hooks/three/utils/threeUtils';
-import { Scene3DService } from '@/hooks/three/services';
-import './styles/ProjectEditorPage.scss';
+import { Scene3DService, FileImportService } from '@/hooks/three/services';
 import { useHistoryRecorder } from '@/hooks/business/useHistoryRecorder';
-import { useAppSelector, useAppDispatch } from '@/store';
-import { 
-  addSceneNode, 
-  selectNode, 
-  toggleNodeVisibility,
-  clearSceneObjectsOnly
-} from '@/store/slices/sceneSlice';
+import { useEditorCommands } from '@/hooks/business/useEditorCommands';
 import { useRightSidebarPanelsState } from '@/hooks/business/useRightSidebarPanelsState';
 import { useAnimationControl } from '@/hooks/three/useAnimationControl';
+import { useAppSelector, useAppDispatch } from '@/store';
+import {
+  addSceneNode,
+  removeSceneNode,
+  updateSceneNode,
+  selectNode,
+  toggleNodeSelection,
+  reparentSceneNode,
+  toggleNodeVisibility,
+  toggleNodeLock,
+  setIsolatedNode,
+  clearSceneObjectsOnly,
+  updateSceneConfig,
+  updateWeatherConfig,
+} from '@/store/slices/sceneSlice';
+import {
+  updateLightingConfig,
+  setAmbientLight,
+  setDirectionalLight,
+  resetToDefaults as resetLightingDefaults,
+} from '@/store/slices/lightingSlice';
+import { updatePostProcessingConfig } from '@/store/slices/postProcessingSlice';
+import { clearHistory, clearLogs } from '@/store/slices/historySlice';
 import type { FileImportResult } from '@/hooks/three/types';
-import type { AnimationItem, AnimationStatus } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type {
+  AnimationItem,
+  AnimationStatus,
+} from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
+import {
+  PRIMITIVE_ASSETS,
+  ASSEMBLY_ASSETS,
+  MATERIAL_PRESETS,
+  createBuiltinObject,
+  deepCloneObject3D,
+  findPrimaryMesh,
+  type BuiltinAssetKind,
+} from '@/services/primitiveFactory';
+import { HDRI_PRESETS, type HdriPresetId } from '@/services/hdriPresets';
+import { getTemplateById, type TemplateId } from '@/services/sceneTemplates';
+import {
+  getProjectById,
+  upsertProject,
+  loadPreferences,
+  type StudioProject,
+  type SerializedObject,
+} from '@/services/projectStorage';
+import {
+  serializeSceneSnapshot,
+  serializeSceneSnapshotAsync,
+  exportSceneToGLTF,
+  exportSceneToJSON,
+  captureViewportDataURL,
+  downloadViewportScreenshot,
+} from '@/services/sceneExporter';
+import {
+  exportStandaloneHTMLViewer,
+  generateR3FCodeSnippet,
+  downloadR3FCodeFile,
+  type HotspotAnnotation,
+  type CameraBookmark,
+} from '@/services/proExporter';
+import {
+  BUILTIN_SVG_PRESETS,
+  createExtrudedTextObject,
+  createExtrudedSVGObject,
+} from '@/services/textSvgExtruder';
+import {
+  SCENE_LIGHT_ASSETS,
+  createSceneLightObject,
+  updateSceneLightParams,
+  type ObjectInteractionConfig,
+  type SceneLightKind,
+  type SceneLightParams,
+} from '@/services/interactionEngine';
+import { loadBinaryAsset, parseGLBBufferToObject3D } from '@/services/assetBinaryStore';
+import './styles/ProjectEditorPage.scss';
 
-/**
- * 项目页面主组件 (重构版)
- * 业务逻辑通过Redux管理，3D渲染完全分离
- * @param props 组件属性
- * @returns 项目页面React组件
- * @author Cerror
- * @since 2025-07-11 */
+const DEFAULT_BOTTOM_HEIGHT = 188;
+const COLLAPSED_BOTTOM_HEIGHT = 32;
+
 const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   projectTitle: initialTitle,
-  projectLogo = '/images/logo.png',
 }) => {
-  // 路由相关hooks
-  const { } = useParams<{ projectId: string }>();
+  const { projectId: routeProjectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-
-  // 从Redux获取状态
-  const { nodes: sceneNodes, selectedNodeId, sceneConfig } = useAppSelector(state => state.scene);
-  
-  // 本地UI状态（不涉及3D或业务逻辑）
-  const [projectTitle, setProjectTitle] = useState('');
-  const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(
-    DEFAULT_PANEL_CONFIG.BOTTOM_PANEL_HEIGHT
-  );
-  const [rightSidebarTab, setRightSidebarTab] =
-    useState<RightSidebarTabType>('scene');
-  const [bottomPanelType, setBottomPanelType] =
-    useState<BottomPanelType>('assets');
-  const [importPanelVisible, setImportPanelVisible] = useState(false);
-
-  // 历史记录 & 日志 Hook
-  const { addHistory, logs } = useHistoryRecorder();
-  
-  // 3D场景服务实例
-  const [scene3DService] = useState(() => new Scene3DService({
-    container: null, // 将在ViewportScene中设置
-    onError: (error: Error) => {
-      console.error('3D场景错误:', error);
-      addHistory({
-        actionType: 'scene',
-        targetType: 'scene',
-        targetName: projectTitle,
-        description: `3D场景错误: ${error.message}`,
-        logLevel: 'error'
-      });
-    },
-    onSceneUpdate: (object) => {
-      console.log('场景更新:', object);
-    }
-  }));
-
-  // 右侧面板状态管理
-  const { panelsProps } = useRightSidebarPanelsState({
-    scene3DService,
-    sceneNodes
-  });
-  
-  // 动画控制
-  const animationControl = useAnimationControl({
-    onAnimationUpdate: (animationId: string, status: AnimationStatus, progress: number) => {
-      // 更新动画状态
-      panelsProps.onUpdateAnimationItem?.(animationId, { status, progress });
-    }
-  });
-  
-  // 使用 App 组件的 message API
   const { message } = App.useApp();
 
-  // 场景初始化状态标记
-  const [sceneInitialized, setSceneInitialized] = useState(false);
+  const {
+    nodes: sceneNodes,
+    selectedNodeId,
+    selectedNodeIds,
+    isolatedNodeId,
+    sceneConfig,
+    weatherConfig,
+  } = useAppSelector((state) => state.scene);
+  const lightingConfig = useAppSelector((state) => state.lighting.config);
+  const cameraConfig = useAppSelector((state) => state.camera.config);
+  const postProcessingConfig = useAppSelector((state) => state.postProcessing.config);
+  const rendererConfig = useAppSelector((state) => state.renderer.config);
 
-  // 场景初始化
-  useEffect(() => {
-    // 防止重复初始化
-    if (sceneInitialized) return;
+  const routeState =
+    (location.state as {
+      projectId?: string;
+      projectTitle?: string;
+      templateId?: TemplateId;
+      initialAsset?: BuiltinAssetKind;
+    } | null) || null;
 
-    const initializeScene = async () => {
-      try {
-        const result = await scene3DService.initialize();
-        if (result.success) {
-          // 只有在真正的初始化成功时才记录日志，避免重复的"已初始化"消息
-          if (result.message === '3D场景初始化成功') {
-            addHistory({
-              actionType: 'scene',
-              targetType: 'scene',
-              targetName: projectTitle || '新建项目',
-              description: '3D场景初始化成功',
-              logLevel: 'info'
-            });
-          }
-          setSceneInitialized(true);
-        } else {
+  const activeProjectId = routeProjectId || routeState?.projectId || 'proj_session';
+  const storedProjectRef = useRef<StudioProject | undefined>(getProjectById(activeProjectId));
+
+  const [projectTitle, setProjectTitle] = useState<string>(
+    storedProjectRef.current?.title || routeState?.projectTitle || initialTitle || '未命名场景'
+  );
+  const [isDirty, setIsDirty] = useState(false);
+  const [lastSavedText, setLastSavedText] = useState('已就绪');
+  const [cleanMode, setCleanMode] = useState(false);
+  const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(DEFAULT_BOTTOM_HEIGHT);
+  const [bottomPanelCollapsed, setBottomPanelCollapsed] = useState(false);
+  const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTabType>('scene');
+  const [bottomPanelType, setBottomPanelType] = useState<BottomPanelType>('assets');
+  const [importPanelVisible, setImportPanelVisible] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // 视口着色、测距、3D热点标注、相机机位书签、录制状态
+  const [shadingMode, setShadingMode] = useState<ShadingMode>('pbr');
+  const [interactionMode, setInteractionMode] = useState<'normal' | 'measure' | 'annotate'>('normal');
+  const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
+  const [hotspots, setHotspots] = useState<HotspotAnnotation[]>([]);
+  const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
+  const [pendingHotspotPoint, setPendingHotspotPoint] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [hotspotTitleInput, setHotspotTitleInput] = useState('');
+  const [hotspotDescInput, setHotspotDescInput] = useState('');
+  const [bookmarks, setBookmarks] = useState<CameraBookmark[]>([]);
+  const [recordingProgress, setRecordingProgress] = useState<number | null>(null);
+
+  // 无代码交互状态、交互预览模式、3D文字/SVG挤出弹窗、R3F代码导出弹窗
+  const [previewMode, setPreviewMode] = useState(false);
+  const [interactions, setInteractions] = useState<Record<string, ObjectInteractionConfig>>({});
+  const [activeInteractionIds, setActiveInteractionIds] = useState<Record<string, boolean>>({});
+  const [, setLightParamsRevision] = useState(0);
+
+  const [textModalOpen, setTextModalOpen] = useState(false);
+  const [textInput, setTextInput] = useState('Cerebro 3D');
+  const [textDepth, setTextDepth] = useState(0.32);
+  const [textBevel, setTextBevel] = useState(true);
+  const [textColor, setTextColor] = useState('#e2e8f0');
+  const [textWeight, setTextWeight] = useState<'bold' | 'normal'>('bold');
+
+  const [svgModalOpen, setSvgModalOpen] = useState(false);
+  const [svgMarkupInput, setSvgMarkupInput] = useState(BUILTIN_SVG_PRESETS[0].svg);
+  const [svgNameInput, setSvgNameInput] = useState('SVG 立体徽标');
+  const [svgDepth, setSvgDepth] = useState(0.28);
+  const [svgBevel, setSvgBevel] = useState(true);
+  const [svgUseOverrideColor, setSvgUseOverrideColor] = useState(false);
+  const [svgOverrideColor, setSvgOverrideColor] = useState('#3b82f6');
+
+  const [r3fModalOpen, setR3fModalOpen] = useState(false);
+  const [r3fCodeText, setR3fCodeText] = useState('');
+
+  const cameraControlRef = useRef<CameraControlRef | null>(null);
+  const viewportExportRef = useRef<ViewportExportHandle | null>(null);
+  const initializedProjectRef = useRef<string | null>(null);
+  const spawnOffsetRef = useRef(0);
+  const tourTimerRef = useRef<number | null>(null);
+
+  const { addHistory, logs } = useHistoryRecorder();
+  const { canUndo, canRedo, pushCommand, performUndo, performRedo, jumpToCommand, clearCommands } =
+    useEditorCommands();
+
+  const [scene3DService] = useState(
+    () =>
+      new Scene3DService({
+        container: null,
+        onError: (error: Error) => {
           addHistory({
             actionType: 'scene',
             targetType: 'scene',
-            targetName: projectTitle || '新建项目',
-            description: `3D场景初始化失败: ${result.message}`,
-            logLevel: 'error'
+            targetName: '3D 引擎',
+            description: `3D 场景错误: ${error.message}`,
+            logLevel: 'error',
           });
-        }
-      } catch (error) {
-        console.error('场景初始化错误:', error);
-        addHistory({
-          actionType: 'scene',
-          targetType: 'scene',
-          targetName: projectTitle || '新建项目',
-          description: `场景初始化错误: ${error instanceof Error ? error.message : '未知错误'}`,
-          logLevel: 'error'
-        });
+        },
+      })
+  );
+
+  const markDirty = useCallback(() => setIsDirty(true), []);
+
+  const handleJumpToHistoryRecord = useCallback(
+    (recordId: string) => {
+      const res = jumpToCommand(recordId);
+      if (res.jumped) {
+        message.info(`已跳转至历史状态：${res.description}`);
+      } else {
+        message.info('该条日志为非撤销节点或已是当前状态');
       }
-    };
+    },
+    [jumpToCommand, message]
+  );
 
-    // 延迟初始化，确保组件已挂载
-    setTimeout(initializeScene, 100);
-  }, [scene3DService, addHistory]); // 移除projectTitle依赖
+  const {
+    panelsProps,
+    hasSelectedObject,
+    selectedObject3D,
+    refreshSelectedObjectState,
+    applyMaterialPreset,
+  } = useRightSidebarPanelsState({
+    scene3DService,
+    sceneNodes,
+    onSceneMutated: markDirty,
+    onJumpToRecord: handleJumpToHistoryRecord,
+    onPushCommand: pushCommand,
+  });
 
-  // 初始化项目标题
+  const animationControl = useAnimationControl({
+    onAnimationUpdate: (animationId: string, status: AnimationStatus, progress: number) => {
+      panelsProps.onUpdateAnimationItem?.(animationId, { status, progress });
+    },
+  });
+
   useEffect(() => {
-    const routeState = location.state as {
-      projectTitle?: string;
-      projectType?: string;
-      isNewProject?: boolean;
-    } | null;
+    panelsProps.onProjectInfoChange?.({ sceneName: projectTitle });
+  }, [projectTitle]);
 
-    const finalProjectTitle =
-      routeState?.projectTitle || initialTitle || '新建项目';
-    setProjectTitle(finalProjectTitle);
-  }, [location.state, initialTitle]);
-
-  const handleImportSuccess = useCallback((results: FileImportResult[]) => {
-    
-    let lastImportedNodeId: string | null = null;
-    let allAnimations: AnimationItem[] = [];
-    
-    // 处理导入的模型
-    results.forEach(result => {
-      
-      // 生成唯一ID
-      const objectId = `imported_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
-      
-      // 将Three.js对象存储到3D服务中
-      const addResult = scene3DService.addObject(objectId, result.object, {
-        position: result.position ? {
-          x: result.position.x,
-          y: result.position.y,
-          z: result.position.z
-        } : { x: 0, y: 0, z: 0 },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: 1, y: 1, z: 1 }
-      });
-
-      if (!addResult.success) {
-        console.error('添加3D对象失败:', addResult.message);
-        return;
+  const findNodeById = useCallback((nodes: SceneNode[], id: string): SceneNode | null => {
+    for (const n of nodes) {
+      if (n.id === id) return n;
+      if (n.children) {
+        const found = findNodeById(n.children, id);
+        if (found) return found;
       }
-
-      // 如果有动画数据，收集到总的动画列表中，并注册到动画控制器
-      if (result.animations && result.animations.length > 0 && result.animationClips && result.animationClips.length > 0) {
-        allAnimations.push(...result.animations);
-        
-        // 注册动画对象到动画控制器
-        animationControl.registerAnimatedObject(objectId, result.object, result.animationClips, result.animations);
-        
-      }
-
-      // Redux只存储元数据，不包含Three.js对象
-      const newNode = {
-        id: objectId, // 使用objectId作为节点ID，确保ID匹配
-        name: result.fileName,
-        type: 'mesh' as const,
-        visible: true,
-        expanded: true,
-        // 只存储对象ID引用，不存储Three.js对象
-        objectId: objectId,
-        position: result.position ? {
-          x: result.position.x,
-          y: result.position.y,
-          z: result.position.z
-        } : { x: 0, y: 0, z: 0 },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: 1, y: 1, z: 1 },
-        children: result.object ? extractModelStructure(result.object, result.fileName) : []
-      };
-
-      // 添加到Scene节点下
-      dispatch(addSceneNode({
-        parentId: 'scene',
-        node: newNode
-      }));
-
-      // 记录最后导入的节点ID，用于自动选中
-      lastImportedNodeId = objectId;
-    });
-
-
-    // 如果有动画数据，添加到动画面板状态中
-    if (allAnimations.length > 0) {
-      panelsProps.onAddAnimations?.(allAnimations);
-    } else {
     }
+    return null;
+  }, []);
 
-    // 记录导入历史 - 合并为一条记录
-    if (results.length > 0) {
-      addHistory({
-        actionType: 'import',
-        targetType: 'scene',
-        targetName: projectTitle,
-        description: `成功导入 ${results.length} 个3D模型: ${results.map(r => r.fileName).join(', ')}${allAnimations.length > 0 ? `，包含 ${allAnimations.length} 个动画` : ''}`,
-        logLevel: 'info'
-      });
-    }
-
-    // 如果辅助功能开启且有导入的模型，自动选中最后一个导入的模型
-    if (sceneConfig.helpers.enabled && lastImportedNodeId) {
-      // 延迟选中，确保节点已经添加到Redux store中
-      setTimeout(() => {
-        dispatch(selectNode(lastImportedNodeId));
-        console.log('自动选中导入的模型:', lastImportedNodeId);
-      }, 100);
-    }
-
-    message.success(
-      `成功导入 ${results.length} 个3D模型${allAnimations.length > 0 ? `，包含 ${allAnimations.length} 个动画` : ''}`
-    );
-  }, [addHistory, dispatch, sceneConfig.helpers.enabled, projectTitle, scene3DService, panelsProps, animationControl]);
-
-  // 创建真正的动画播放控制回调
-  const handleRealAnimationPlay = useCallback((animationId: string, loop?: boolean) => {
-    animationControl.playAnimation(animationId, loop || false);
-    // 同时更新面板状态
-    panelsProps.onAnimationPlay?.(animationId, loop);
-  }, [animationControl, panelsProps]);
-
-  const handleRealAnimationPause = useCallback((animationId: string) => {
-    animationControl.pauseAnimation(animationId);
-    panelsProps.onAnimationPause?.(animationId);
-  }, [animationControl, panelsProps]);
-
-  const handleRealAnimationStop = useCallback((animationId: string) => {
-    animationControl.stopAnimation(animationId);
-    panelsProps.onAnimationStop?.(animationId);
-  }, [animationControl, panelsProps]);
-
-  const handleRealProgressChange = useCallback((animationId: string, progress: number) => {
-    animationControl.setAnimationProgress(animationId, progress);
-    panelsProps.onProgressChange?.(animationId, progress);
-  }, [animationControl, panelsProps]);
-
-  const handleRealSpeedChange = useCallback((speed: number) => {
-    animationControl.setPlaybackSpeed(speed);
-    panelsProps.onSpeedChange?.(speed);
-  }, [animationControl, panelsProps]);
-
-  // 创建增强的面板属性，包含真正的动画控制回调
-  const enhancedPanelsProps = {
-    ...panelsProps,
-    onAnimationPlay: handleRealAnimationPlay,
-    onAnimationPause: handleRealAnimationPause,
-    onAnimationStop: handleRealAnimationStop,
-    onProgressChange: handleRealProgressChange,
-    onSpeedChange: handleRealSpeedChange,
-  };
-
-  /**
-   * 处理文件导入错误
-   * @param error 错误信息
-   */
-  const handleImportError = useCallback((error: string) => {
-    console.error('导入错误:', error);
-    addHistory({
-      actionType: 'import',
-      targetType: 'scene',
-      targetName: projectTitle,
-      description: `导入失败: ${error}`,
-      logLevel: 'error'
-    });
-  }, [addHistory, projectTitle]);
-
-  /**
-   * 处理场景树节点选择 - 通过Redux管理
-   * @param nodeId 节点ID
-   */
-  const handleNodeSelect = useCallback((nodeId: string) => {
-    dispatch(selectNode(nodeId));
-    console.log('选中节点:', nodeId);
-  }, [dispatch]);
-
-  /**
-   * 处理场景树节点可见性切换 - 通过Redux管理
-   * @param nodeId 节点ID
-   * @param visible 新的可见性状态
-   */
-  const handleNodeVisibilityToggle = useCallback(
-    (nodeId: string, visible: boolean) => {
-      // 更新Redux状态（这会递归更新所有子节点）
-      dispatch(toggleNodeVisibility(nodeId));
-      
-      // 查找节点信息和其根对象
-      const findNodeAndRoot = (nodes: any[], id: string, rootObjectId?: string): { node: any; rootObjectId?: string } | null => {
-        for (const node of nodes) {
-          if (node.id === id) {
-            return { node, rootObjectId: node.objectId || rootObjectId };
-          }
-          if (node.children) {
-            const found = findNodeAndRoot(node.children, id, node.objectId || rootObjectId);
+  const findTopObjectNodeId = useCallback(
+    (nodeId: string): string | null => {
+      const search = (nodes: SceneNode[], ancestorObjId?: string): string | null => {
+        for (const n of nodes) {
+          const currentRoot = n.objectId ? n.id : ancestorObjId;
+          if (n.id === nodeId) return currentRoot || null;
+          if (n.children) {
+            const found = search(n.children, currentRoot);
             if (found) return found;
           }
         }
         return null;
       };
-
-      const result = findNodeAndRoot(sceneNodes, nodeId);
-      if (result) {
-        const { node, rootObjectId } = result;
-        
-        // 如果有根对象ID，同步可见性到Scene3DService
-        if (rootObjectId && scene3DService) {
-          const serviceResult = scene3DService.setObjectVisibility(rootObjectId, visible);
-          if (!serviceResult.success) {
-            console.warn('设置3D对象可见性失败:', serviceResult.message);
-          }
-        }
-
-        // 记录历史
-        addHistory({
-          actionType: 'modify',
-          targetType: 'object',
-          targetId: nodeId,
-          targetName: node.name || nodeId,
-          description: `切换对象可见性：${node.name || nodeId} ${visible ? '显示' : '隐藏'}`,
-          logLevel: 'info',
-        });
-      }
+      return search(sceneNodes);
     },
-    [dispatch, addHistory, sceneNodes, scene3DService]
+    [sceneNodes]
   );
 
-  /**
-   * 处理右侧栏标签切换
-   * @param tab 标签类型
-   */
-  const handleRightSidebarTabChange = useCallback(
-    (tab: RightSidebarTabType) => {
-      setRightSidebarTab(tab);
+  const buildNodeForObject = useCallback(
+    (objectId: string, obj: THREE.Object3D, displayName: string): SceneNode => {
+      const isSceneLight = Boolean(obj.userData?.isSceneLight);
+      const isGroup =
+        !isSceneLight &&
+        (Boolean(obj.userData?.isUserGroup) ||
+          (obj.type === 'Group' && obj.children.length > 0 && !obj.userData?.isAssembly));
+      const children =
+        !isSceneLight && obj.children && obj.children.length > 0
+          ? extractModelStructure(obj, displayName)
+          : undefined;
+
+      return {
+        id: objectId,
+        name: displayName,
+        type: isSceneLight ? 'light' : isGroup ? 'folder' : 'mesh',
+        visible: obj.visible,
+        locked: obj.userData?.builtinKind === 'plane', // 地面平面默认防误点锁定（可随时解锁）
+        expanded: true,
+        objectId,
+        position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
+        rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
+        scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
+        children,
+      };
     },
     []
   );
 
-  /**
-   * 处理底部面板类型切换
-   * @param type 面板类型
-   */
-  const handleBottomPanelTypeChange = useCallback((type: BottomPanelType) => {
-    setBottomPanelType(type);
-    console.log('切换底部面板类型:', type);
+  const insertObjectIntoScene = useCallback(
+    (
+      objectId: string,
+      obj: THREE.Object3D,
+      displayName: string,
+      options: { recordUndo?: boolean; autoSelect?: boolean } = {}
+    ) => {
+      const { recordUndo = true, autoSelect = true } = options;
+
+      const addResult = scene3DService.addObject(objectId, obj);
+      if (!addResult.success) return null;
+
+      const node = buildNodeForObject(objectId, obj, displayName);
+
+      dispatch(addSceneNode({ parentId: 'scene', node }));
+      if (autoSelect) {
+        dispatch(selectNode(objectId));
+      }
+
+      if (recordUndo) {
+        pushCommand({
+          description: `添加对象：${displayName}`,
+          actionType: 'create',
+          targetType: 'object',
+          targetName: displayName,
+          undo: () => {
+            dispatch(selectNode(null));
+            dispatch(removeSceneNode(objectId));
+            scene3DService.removeObject(objectId);
+          },
+          redo: () => {
+            scene3DService.addObject(objectId, obj);
+            dispatch(addSceneNode({ parentId: 'scene', node }));
+            dispatch(selectNode(objectId));
+          },
+        });
+        markDirty();
+      }
+
+      return node;
+    },
+    [scene3DService, buildNodeForObject, dispatch, pushCommand, markDirty]
+  );
+
+  const handleAddBuiltinObject = useCallback(
+    (kind: BuiltinAssetKind) => {
+      const step = spawnOffsetRef.current;
+      spawnOffsetRef.current = (step + 1) % 6;
+      const offsetX = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 1.1;
+
+      const obj = createBuiltinObject(kind);
+      if (kind !== 'plane') {
+        obj.position.x += offsetX;
+      }
+      const objectId = `obj_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      insertObjectIntoScene(objectId, obj, obj.name, { recordUndo: true, autoSelect: true });
+      message.success(`已添加「${obj.name}」`);
+    },
+    [insertObjectIntoScene, message]
+  );
+
+  /* ---------------- 项目启动引导 ---------------- */
+  useEffect(() => {
+    if (initializedProjectRef.current === activeProjectId) return;
+    initializedProjectRef.current = activeProjectId;
+
+    const bootstrap = async () => {
+      await scene3DService.initialize();
+      scene3DService.clearSceneObjectsOnly();
+      dispatch(clearSceneObjectsOnly());
+      dispatch(clearHistory());
+      clearCommands();
+
+      const stored = getProjectById(activeProjectId);
+      storedProjectRef.current = stored;
+
+      if (stored?.title) {
+        setProjectTitle(stored.title);
+      }
+
+      if (stored?.snapshot && Array.isArray(stored.snapshot.objects)) {
+        const snap = stored.snapshot;
+        if (snap.sceneConfig) dispatch(updateSceneConfig(snap.sceneConfig));
+        if (snap.lightingConfig) dispatch(updateLightingConfig(snap.lightingConfig));
+        if (snap.weatherConfig) dispatch(updateWeatherConfig(snap.weatherConfig));
+        if (snap.postProcessingConfig) {
+          dispatch(updatePostProcessingConfig(snap.postProcessingConfig));
+        }
+        setHotspots(snap.hotspots || []);
+        setBookmarks(snap.bookmarks || []);
+        setInteractions(snap.interactions || {});
+
+        let restoredCount = 0;
+        for (const item of snap.objects as SerializedObject[]) {
+          let obj: THREE.Object3D | null = null;
+
+          if (item.userData?.isSceneLight && item.userData?.lightKind) {
+            obj = createSceneLightObject(
+              item.userData.lightKind as SceneLightKind,
+              item.userData.lightParams as Partial<SceneLightParams>,
+              item.name
+            );
+            obj.position.set(item.position.x, item.position.y, item.position.z);
+            obj.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
+            obj.scale.set(item.scale.x, item.scale.y, item.scale.z);
+          }
+
+          if (!obj && item.binaryAssetKey) {
+            const buffer = await loadBinaryAsset(item.binaryAssetKey);
+            if (buffer) {
+              try {
+                const parsed = await parseGLBBufferToObject3D(buffer);
+                obj = parsed.object;
+                obj.name = item.name;
+                obj.position.set(item.position.x, item.position.y, item.position.z);
+                obj.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
+                obj.scale.set(item.scale.x, item.scale.y, item.scale.z);
+                obj.userData = {
+                  ...obj.userData,
+                  isExternalModel: !item.isGroup,
+                  isUserGroup: Boolean(item.isGroup),
+                  isExtrudedText: item.userData?.isExtrudedText,
+                  isExtrudedSVG: item.userData?.isExtrudedSVG,
+                };
+              } catch (err) {
+                console.warn(`从 IndexedDB 恢复模型 ${item.name} 失败:`, err);
+              }
+            }
+          }
+
+          if (!obj) {
+            const kind = item.builtinKind || 'box';
+            obj = createBuiltinObject(kind, {
+              name: item.name,
+              position: item.position,
+              rotation: item.rotation,
+              scale: item.scale,
+            });
+            if (item.material && !obj.userData?.isAssembly) {
+              const mesh = findPrimaryMesh(obj);
+              if (mesh) {
+                const m = item.material;
+                const usesPhysical =
+                  m.type === 'MeshPhysicalMaterial' ||
+                  (m.clearcoat ?? 0) > 0 ||
+                  (m.transmission ?? 0) > 0 ||
+                  (m.sheen ?? 0) > 0;
+                mesh.material = usesPhysical
+                  ? new THREE.MeshPhysicalMaterial({
+                      color: new THREE.Color(m.color),
+                      metalness: m.metalness,
+                      roughness: m.roughness,
+                      opacity: m.opacity,
+                      transparent: m.transparent,
+                      wireframe: m.wireframe,
+                      emissive: new THREE.Color(m.emissive || '#000000'),
+                      emissiveIntensity: m.emissiveIntensity ?? 1,
+                      side: m.side as THREE.Side,
+                      clearcoat: m.clearcoat ?? 0,
+                      clearcoatRoughness: m.clearcoatRoughness ?? 0.1,
+                      transmission: m.transmission ?? 0,
+                      ior: m.ior ?? 1.5,
+                      thickness: m.thickness ?? 0.5,
+                      sheen: m.sheen ?? 0,
+                      sheenRoughness: m.sheenRoughness ?? 0.5,
+                      sheenColor: new THREE.Color(m.sheenColor || '#ffffff'),
+                    })
+                  : new THREE.MeshStandardMaterial({
+                      color: new THREE.Color(m.color),
+                      metalness: m.metalness,
+                      roughness: m.roughness,
+                      opacity: m.opacity,
+                      transparent: m.transparent,
+                      wireframe: m.wireframe,
+                      emissive: new THREE.Color(m.emissive || '#000000'),
+                      emissiveIntensity: m.emissiveIntensity ?? 1,
+                      side: m.side as THREE.Side,
+                    });
+              }
+            }
+          }
+
+          obj.visible = item.visible;
+          obj.renderOrder = item.renderOrder || 0;
+          obj.traverse((child) => {
+            child.castShadow = item.castShadow;
+            child.receiveShadow = item.receiveShadow;
+          });
+
+          insertObjectIntoScene(item.id, obj, item.name, {
+            recordUndo: false,
+            autoSelect: false,
+          });
+          restoredCount++;
+        }
+
+        addHistory({
+          actionType: 'scene',
+          targetType: 'scene',
+          targetName: stored.title,
+          description: `已载入项目快照「${stored.title}」（${restoredCount} 个对象）`,
+          logLevel: 'info',
+        });
+        setIsDirty(false);
+        setLastSavedText('已载入快照');
+      } else {
+        const tplId: TemplateId =
+          stored?.templateId || routeState?.templateId || 'studio-stage';
+        const template = getTemplateById(tplId);
+        setHotspots([]);
+        setBookmarks([]);
+
+        dispatch(resetLightingDefaults());
+        if (template.lightingOverrides) {
+          dispatch(updateLightingConfig(template.lightingOverrides));
+        }
+        dispatch(
+          updateSceneConfig({
+            background: {
+              type: 'color',
+              value: template.backgroundColor,
+              color: template.backgroundColor,
+            },
+            environment: {
+              type: 'preset',
+              preset: tplId === 'architectural-blocks' ? 'showroom-warm' : 'studio-soft',
+              intensity: 1,
+            },
+          })
+        );
+
+        template.objects.forEach((spec) => {
+          const obj = createBuiltinObject(spec.kind, spec.options);
+          insertObjectIntoScene(spec.id, obj, obj.name, {
+            recordUndo: false,
+            autoSelect: false,
+          });
+        });
+
+        if (routeState?.initialAsset) {
+          const obj = createBuiltinObject(routeState.initialAsset);
+          insertObjectIntoScene(`init_${Date.now()}`, obj, obj.name, {
+            recordUndo: false,
+            autoSelect: true,
+          });
+        }
+
+        setTimeout(() => {
+          cameraControlRef.current?.setCameraPose(
+            template.cameraPosition,
+            template.cameraTarget
+          );
+        }, 120);
+
+        addHistory({
+          actionType: 'scene',
+          targetType: 'scene',
+          targetName: template.name,
+          description: `初始化场景模板：${template.name}`,
+          logLevel: 'info',
+        });
+        setIsDirty(false);
+      }
+    };
+
+    bootstrap();
+
+    return () => {
+      initializedProjectRef.current = null;
+      if (tourTimerRef.current) window.clearInterval(tourTimerRef.current);
+    };
+  }, [activeProjectId]);
+
+  /* ---------------- 核心：复制 / 删除 / 批量删除 / 打组 / 解组 / 对齐 / 孤立 / 锁定 ---------------- */
+  const handleDuplicateNode = useCallback(
+    (targetNodeId?: string) => {
+      const id = targetNodeId || selectedNodeId;
+      if (!id) return;
+      const rootId = findTopObjectNodeId(id);
+      if (!rootId) return;
+      const sourceObj = scene3DService.getObject(rootId);
+      const sourceNode = findNodeById(sceneNodes, rootId);
+      if (!sourceObj || !sourceNode) return;
+
+      const cloned = deepCloneObject3D(sourceObj);
+      const newName = `${sourceNode.name} 副本`;
+      cloned.name = newName;
+      cloned.position.x += 1.2;
+
+      const newId = `copy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      insertObjectIntoScene(newId, cloned, newName, { recordUndo: true, autoSelect: true });
+      message.success(`已复制「${sourceNode.name}」`);
+    },
+    [
+      selectedNodeId,
+      findTopObjectNodeId,
+      scene3DService,
+      findNodeById,
+      sceneNodes,
+      insertObjectIntoScene,
+      message,
+    ]
+  );
+
+  const handleDeleteNode = useCallback(
+    (targetNodeId?: string) => {
+      const id = targetNodeId || selectedNodeId;
+      if (!id) return;
+      const rootId = findTopObjectNodeId(id);
+      if (!rootId) {
+        message.warning('内置场景根与系统光源不可删除，可在灯光面板中开关');
+        return;
+      }
+
+      const obj = scene3DService.getObject(rootId);
+      const node = findNodeById(sceneNodes, rootId);
+      if (!obj || !node) return;
+
+      dispatch(selectNode(null));
+      dispatch(removeSceneNode(rootId));
+      scene3DService.removeObject(rootId);
+
+      pushCommand({
+        description: `删除对象：${node.name}`,
+        actionType: 'delete',
+        targetType: 'object',
+        targetName: node.name,
+        undo: () => {
+          scene3DService.addObject(rootId, obj);
+          dispatch(addSceneNode({ parentId: 'scene', node }));
+          dispatch(selectNode(rootId));
+        },
+        redo: () => {
+          dispatch(selectNode(null));
+          dispatch(removeSceneNode(rootId));
+          scene3DService.removeObject(rootId);
+        },
+      });
+      markDirty();
+      message.success(`已删除「${node.name}」`);
+    },
+    [
+      selectedNodeId,
+      findTopObjectNodeId,
+      scene3DService,
+      findNodeById,
+      sceneNodes,
+      dispatch,
+      pushCommand,
+      markDirty,
+      message,
+    ]
+  );
+
+  const handleBatchDelete = useCallback(() => {
+    const uniqueRootIds = Array.from(
+      new Set(selectedNodeIds.map((id) => findTopObjectNodeId(id)).filter(Boolean) as string[])
+    );
+    if (uniqueRootIds.length === 0) return;
+
+    const removedEntries: { id: string; obj: THREE.Object3D; node: SceneNode }[] = [];
+    uniqueRootIds.forEach((rid) => {
+      const obj = scene3DService.getObject(rid);
+      const node = findNodeById(sceneNodes, rid);
+      if (obj && node) removedEntries.push({ id: rid, obj, node });
+    });
+    if (removedEntries.length === 0) return;
+
+    dispatch(selectNode(null));
+    removedEntries.forEach(({ id }) => {
+      dispatch(removeSceneNode(id));
+      scene3DService.removeObject(id);
+    });
+
+    pushCommand({
+      description: `批量删除 ${removedEntries.length} 个对象`,
+      actionType: 'delete',
+      targetType: 'scene',
+      targetName: `${removedEntries.length} 个对象`,
+      undo: () => {
+        removedEntries.forEach(({ id, obj, node }) => {
+          scene3DService.addObject(id, obj);
+          dispatch(addSceneNode({ parentId: 'scene', node }));
+        });
+      },
+      redo: () => {
+        dispatch(selectNode(null));
+        removedEntries.forEach(({ id }) => {
+          dispatch(removeSceneNode(id));
+          scene3DService.removeObject(id);
+        });
+      },
+    });
+    markDirty();
+    message.success(`已批量删除 ${removedEntries.length} 个对象`);
+  }, [
+    selectedNodeIds,
+    findTopObjectNodeId,
+    scene3DService,
+    findNodeById,
+    sceneNodes,
+    dispatch,
+    pushCommand,
+    markDirty,
+    message,
+  ]);
+
+  const handleGroupSelected = useCallback(() => {
+    const uniqueRootIds = Array.from(
+      new Set(selectedNodeIds.map((id) => findTopObjectNodeId(id)).filter(Boolean) as string[])
+    );
+    if (uniqueRootIds.length < 2) {
+      message.info('请按住 Ctrl / Shift 选择至少 2 个对象后再打组');
+      return;
+    }
+
+    const entries: { id: string; obj: THREE.Object3D; node: SceneNode }[] = [];
+    uniqueRootIds.forEach((rid) => {
+      const obj = scene3DService.getObject(rid);
+      const node = findNodeById(sceneNodes, rid);
+      if (obj && node) entries.push({ id: rid, obj, node });
+    });
+    if (entries.length < 2) return;
+
+    const box = new THREE.Box3();
+    entries.forEach(({ obj }) => {
+      obj.updateMatrixWorld(true);
+      box.expandByObject(obj);
+    });
+    const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+
+    const groupId = `group_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const group = new THREE.Group();
+    group.name = `编组 (${entries.length})`;
+    group.position.copy(center);
+    group.userData = { isUserGroup: true };
+    group.updateMatrixWorld(true);
+
+    const savedLocalStates = entries.map(({ obj }) => ({
+      pos: obj.position.clone(),
+      rot: obj.rotation.clone(),
+      scale: obj.scale.clone(),
+    }));
+
+    const applyGroup = () => {
+      dispatch(selectNode(null));
+      entries.forEach(({ id, obj }) => {
+        dispatch(removeSceneNode(id));
+        scene3DService.removeObject(id);
+        group.attach(obj);
+      });
+      scene3DService.addObject(groupId, group);
+      const groupNode = buildNodeForObject(groupId, group, group.name);
+      dispatch(addSceneNode({ parentId: 'scene', node: groupNode }));
+      dispatch(selectNode(groupId));
+    };
+
+    const undoGroup = () => {
+      dispatch(selectNode(null));
+      dispatch(removeSceneNode(groupId));
+      scene3DService.removeObject(groupId);
+      entries.forEach(({ id, obj, node }, idx) => {
+        group.remove(obj);
+        obj.position.copy(savedLocalStates[idx].pos);
+        obj.rotation.copy(savedLocalStates[idx].rot);
+        obj.scale.copy(savedLocalStates[idx].scale);
+        scene3DService.addObject(id, obj);
+        dispatch(addSceneNode({ parentId: 'scene', node }));
+      });
+    };
+
+    applyGroup();
+    pushCommand({
+      description: `打组：${group.name}`,
+      actionType: 'create',
+      targetType: 'object',
+      targetName: group.name,
+      undo: undoGroup,
+      redo: applyGroup,
+    });
+    markDirty();
+    message.success(`已将 ${entries.length} 个对象合并为「${group.name}」`);
+  }, [
+    selectedNodeIds,
+    findTopObjectNodeId,
+    scene3DService,
+    findNodeById,
+    sceneNodes,
+    buildNodeForObject,
+    dispatch,
+    pushCommand,
+    markDirty,
+    message,
+  ]);
+
+  const handleUngroupNode = useCallback(
+    (targetNodeId?: string) => {
+      const id = targetNodeId || selectedNodeId;
+      if (!id) return;
+      const rootId = findTopObjectNodeId(id);
+      if (!rootId) return;
+
+      const groupObj = scene3DService.getObject(rootId);
+      const groupNode = findNodeById(sceneNodes, rootId);
+      if (!groupObj || !groupNode || groupObj.children.length === 0) {
+        message.info('当前选中对象不包含可解组的子对象');
+        return;
+      }
+
+      groupObj.updateMatrixWorld(true);
+      const childrenList = [...groupObj.children];
+      const worldTransforms = childrenList.map((child) => {
+        const pos = new THREE.Vector3();
+        const quat = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        child.matrixWorld.decompose(pos, quat, scale);
+        return { pos, quat, scale };
+      });
+      const prevLocalTransforms = childrenList.map((child) => ({
+        pos: child.position.clone(),
+        rot: child.rotation.clone(),
+        scale: child.scale.clone(),
+      }));
+
+      const childEntries = childrenList.map((child, idx) => {
+        const newId = `ungroup_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+        return { id: newId, obj: child, name: child.name || `子对象 ${idx + 1}` };
+      });
+
+      const doUngroup = () => {
+        dispatch(selectNode(null));
+        dispatch(removeSceneNode(rootId));
+        scene3DService.removeObject(rootId);
+
+        childEntries.forEach(({ id: cid, obj, name }, idx) => {
+          groupObj.remove(obj);
+          obj.position.copy(worldTransforms[idx].pos);
+          obj.quaternion.copy(worldTransforms[idx].quat);
+          obj.scale.copy(worldTransforms[idx].scale);
+          scene3DService.addObject(cid, obj);
+          const node = buildNodeForObject(cid, obj, name);
+          dispatch(addSceneNode({ parentId: 'scene', node }));
+        });
+      };
+
+      const undoUngroup = () => {
+        dispatch(selectNode(null));
+        childEntries.forEach(({ id: cid, obj }, idx) => {
+          dispatch(removeSceneNode(cid));
+          scene3DService.removeObject(cid);
+          obj.position.copy(prevLocalTransforms[idx].pos);
+          obj.rotation.copy(prevLocalTransforms[idx].rot);
+          obj.scale.copy(prevLocalTransforms[idx].scale);
+          groupObj.add(obj);
+        });
+        scene3DService.addObject(rootId, groupObj);
+        dispatch(addSceneNode({ parentId: 'scene', node: groupNode }));
+        dispatch(selectNode(rootId));
+      };
+
+      doUngroup();
+      pushCommand({
+        description: `解组：${groupNode.name}（拆分为 ${childEntries.length} 项）`,
+        actionType: 'modify',
+        targetType: 'object',
+        targetName: groupNode.name,
+        undo: undoUngroup,
+        redo: doUngroup,
+      });
+      markDirty();
+      message.success(`已解组为 ${childEntries.length} 个独立对象`);
+    },
+    [
+      selectedNodeId,
+      findTopObjectNodeId,
+      scene3DService,
+      findNodeById,
+      sceneNodes,
+      buildNodeForObject,
+      dispatch,
+      pushCommand,
+      markDirty,
+      message,
+    ]
+  );
+
+  const handleAlignSelected = useCallback(
+    (mode: AlignMode) => {
+      const ids = selectedNodeIds.length > 0 ? selectedNodeIds : selectedNodeId ? [selectedNodeId] : [];
+      const uniqueRootIds = Array.from(
+        new Set(ids.map((id) => findTopObjectNodeId(id)).filter(Boolean) as string[])
+      );
+      const objs = uniqueRootIds
+        .map((rid) => scene3DService.getObject(rid))
+        .filter(Boolean) as THREE.Object3D[];
+      if (objs.length === 0) return;
+
+      const beforePos = objs.map((o) => o.position.clone());
+
+      if (mode === 'center-x') {
+        const avgX = objs.reduce((sum, o) => sum + o.position.x, 0) / objs.length;
+        objs.forEach((o) => {
+          o.position.x = avgX;
+        });
+      } else if (mode === 'center-z') {
+        const avgZ = objs.reduce((sum, o) => sum + o.position.z, 0) / objs.length;
+        objs.forEach((o) => {
+          o.position.z = avgZ;
+        });
+      } else if (mode === 'ground-y') {
+        objs.forEach((o) => {
+          o.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(o);
+          if (!box.isEmpty()) {
+            o.position.y -= box.min.y;
+          }
+        });
+      }
+
+      const afterPos = objs.map((o) => o.position.clone());
+      refreshSelectedObjectState();
+
+      const label =
+        mode === 'ground-y' ? '贴地对齐 (Y=0)' : mode === 'center-x' ? 'X 轴居中对齐' : 'Z 轴居中对齐';
+      pushCommand({
+        description: `${label}（${objs.length} 个对象）`,
+        actionType: 'transform',
+        targetType: 'object',
+        targetName: `${objs.length} 个对象`,
+        undo: () => {
+          objs.forEach((o, i) => o.position.copy(beforePos[i]));
+          refreshSelectedObjectState();
+        },
+        redo: () => {
+          objs.forEach((o, i) => o.position.copy(afterPos[i]));
+          refreshSelectedObjectState();
+        },
+      });
+      markDirty();
+      message.success(`已完成${label}`);
+    },
+    [
+      selectedNodeIds,
+      selectedNodeId,
+      findTopObjectNodeId,
+      scene3DService,
+      refreshSelectedObjectState,
+      pushCommand,
+      markDirty,
+      message,
+    ]
+  );
+
+  const handleToggleIsolate = useCallback(
+    (targetNodeId?: string) => {
+      const id = targetNodeId || selectedNodeId;
+      if (!id) {
+        if (isolatedNodeId) dispatch(setIsolatedNode(null));
+        return;
+      }
+      const rootId = findTopObjectNodeId(id);
+      if (!rootId) return;
+      if (isolatedNodeId === rootId) {
+        dispatch(setIsolatedNode(null));
+        message.info('已退出孤立查看模式');
+      } else {
+        dispatch(setIsolatedNode(rootId));
+        const node = findNodeById(sceneNodes, rootId);
+        message.info(`进入孤立查看：${node?.name || rootId}`);
+      }
+    },
+    [selectedNodeId, isolatedNodeId, findTopObjectNodeId, findNodeById, sceneNodes, dispatch, message]
+  );
+
+  const handleToggleLock = useCallback(
+    (nodeId: string) => {
+      dispatch(toggleNodeLock(nodeId));
+      const node = findNodeById(sceneNodes, nodeId);
+      if (node) {
+        const nextLocked = !node.locked;
+        if (nextLocked && selectedNodeId === nodeId) {
+          dispatch(selectNode(null));
+        }
+        message.info(nextLocked ? `已锁定「${node.name}」（视口防误选）` : `已解锁「${node.name}」`);
+      }
+    },
+    [dispatch, findNodeById, sceneNodes, selectedNodeId, message]
+  );
+
+  const handleNodeDrop = useCallback(
+    (payload: NodeDropPayload) => {
+      const { dragNodeId, targetNodeId, dropToGap, dropPosition } = payload;
+      const dragNode = findNodeById(sceneNodes, dragNodeId);
+      const targetNode = findNodeById(sceneNodes, targetNodeId);
+      if (!dragNode || !targetNode) return;
+
+      if (!dropToGap && targetNodeId !== 'scene' && dragNode.objectId && targetNode.objectId) {
+        const dragObj = scene3DService.getObject(dragNode.objectId);
+        const targetObj = scene3DService.getObject(targetNode.objectId);
+        if (dragObj && targetObj && dragObj !== targetObj) {
+          dispatch(selectNode(null));
+          dispatch(removeSceneNode(dragNode.id));
+          scene3DService.removeObject(dragNode.objectId);
+
+          targetObj.updateMatrixWorld(true);
+          targetObj.attach(dragObj);
+          targetObj.userData = { ...targetObj.userData, isUserGroup: true };
+
+          const rebuiltTarget = buildNodeForObject(targetNode.objectId, targetObj, targetNode.name);
+          dispatch(removeSceneNode(targetNode.id));
+          dispatch(addSceneNode({ parentId: 'scene', node: rebuiltTarget }));
+          dispatch(selectNode(targetNode.id));
+          markDirty();
+          message.success(`已将「${dragNode.name}」移入「${targetNode.name}」`);
+          return;
+        }
+      }
+
+      dispatch(reparentSceneNode({ dragNodeId, targetNodeId, dropToGap, dropPosition }));
+      markDirty();
+    },
+    [findNodeById, sceneNodes, scene3DService, buildNodeForObject, dispatch, markDirty, message]
+  );
+
+  const handleRenameNode = useCallback(
+    (nodeId: string, newName: string) => {
+      const node = findNodeById(sceneNodes, nodeId);
+      if (!node || node.name === newName) return;
+      const oldName = node.name;
+      const obj = node.objectId ? scene3DService.getObject(node.objectId) : null;
+
+      if (obj) obj.name = newName;
+      dispatch(updateSceneNode({ nodeId, updates: { name: newName } }));
+      refreshSelectedObjectState();
+
+      pushCommand({
+        description: `重命名：${oldName} → ${newName}`,
+        actionType: 'modify',
+        targetType: 'object',
+        targetName: newName,
+        undo: () => {
+          if (obj) obj.name = oldName;
+          dispatch(updateSceneNode({ nodeId, updates: { name: oldName } }));
+          refreshSelectedObjectState();
+        },
+        redo: () => {
+          if (obj) obj.name = newName;
+          dispatch(updateSceneNode({ nodeId, updates: { name: newName } }));
+          refreshSelectedObjectState();
+        },
+      });
+      markDirty();
+    },
+    [
+      findNodeById,
+      sceneNodes,
+      scene3DService,
+      dispatch,
+      refreshSelectedObjectState,
+      pushCommand,
+      markDirty,
+    ]
+  );
+
+  const handleFocusNode = useCallback(
+    (targetNodeId?: string) => {
+      const id = targetNodeId || selectedNodeId;
+      if (id) {
+        const rootId = findTopObjectNodeId(id);
+        const obj = rootId ? scene3DService.getObject(rootId) : null;
+        if (obj) {
+          cameraControlRef.current?.focusObject(obj);
+          return;
+        }
+      }
+      cameraControlRef.current?.zoomToFitAll();
+    },
+    [selectedNodeId, findTopObjectNodeId, scene3DService]
+  );
+
+  const handleViewportTransformCommit = useCallback(
+    ({
+      object,
+      before,
+      after,
+    }: {
+      object: THREE.Object3D;
+      before: {
+        position: { x: number; y: number; z: number };
+        rotation: { x: number; y: number; z: number };
+        scale: { x: number; y: number; z: number };
+      };
+      after: {
+        position: { x: number; y: number; z: number };
+        rotation: { x: number; y: number; z: number };
+        scale: { x: number; y: number; z: number };
+      };
+    }) => {
+      refreshSelectedObjectState();
+      pushCommand({
+        description: `拖拽变换：${object.name || '对象'}`,
+        actionType: 'transform',
+        targetType: 'object',
+        targetName: object.name || '对象',
+        undo: () => {
+          object.position.set(before.position.x, before.position.y, before.position.z);
+          object.rotation.set(before.rotation.x, before.rotation.y, before.rotation.z);
+          object.scale.set(before.scale.x, before.scale.y, before.scale.z);
+          refreshSelectedObjectState();
+        },
+        redo: () => {
+          object.position.set(after.position.x, after.position.y, after.position.z);
+          object.rotation.set(after.rotation.x, after.rotation.y, after.rotation.z);
+          object.scale.set(after.scale.x, after.scale.y, after.scale.z);
+          refreshSelectedObjectState();
+        },
+      });
+      markDirty();
+    },
+    [refreshSelectedObjectState, pushCommand, markDirty]
+  );
+
+  /* ---------------- 视口直接拖放导入模型 ---------------- */
+  const handleImportSuccess = useCallback(
+    (results: FileImportResult[]) => {
+      let lastImportedNodeId: string | null = null;
+      const allAnimations: AnimationItem[] = [];
+
+      results.forEach((result) => {
+        const objectId = `imported_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        if (result.position) {
+          result.object.position.set(result.position.x, result.position.y, result.position.z);
+        }
+        result.object.userData = {
+          ...result.object.userData,
+          isExternalModel: true,
+        };
+
+        insertObjectIntoScene(objectId, result.object, result.fileName, {
+          recordUndo: true,
+          autoSelect: false,
+        });
+
+        if (
+          result.animations &&
+          result.animations.length > 0 &&
+          result.animationClips &&
+          result.animationClips.length > 0
+        ) {
+          allAnimations.push(...result.animations);
+          animationControl.registerAnimatedObject(
+            objectId,
+            result.object,
+            result.animationClips,
+            result.animations
+          );
+        }
+
+        lastImportedNodeId = objectId;
+      });
+
+      if (allAnimations.length > 0) {
+        panelsProps.onAddAnimations?.(allAnimations);
+      }
+
+      if (lastImportedNodeId) {
+        dispatch(selectNode(lastImportedNodeId));
+        setTimeout(() => handleFocusNode(lastImportedNodeId!), 120);
+      }
+
+      message.success(
+        `成功导入 ${results.length} 个模型（保存时自动存入 IndexedDB）${
+          allAnimations.length > 0 ? `，含 ${allAnimations.length} 条动画` : ''
+        }`
+      );
+    },
+    [insertObjectIntoScene, animationControl, panelsProps, dispatch, handleFocusNode, message]
+  );
+
+  const handleImportError = useCallback(
+    (error: string) => {
+      addHistory({
+        actionType: 'import',
+        targetType: 'scene',
+        targetName: projectTitle,
+        description: `导入失败: ${error}`,
+        logLevel: 'error',
+      });
+      message.error(`导入失败: ${error}`);
+    },
+    [addHistory, projectTitle, message]
+  );
+
+  const handleCanvasDropFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      const hide = message.loading(`正在解析拖入的 ${files.length} 个 3D 文件...`, 0);
+      try {
+        const svc = new FileImportService();
+        const results = await svc.processFiles(files);
+        hide();
+        if (results.length > 0) {
+          handleImportSuccess(results);
+        } else {
+          message.warning('未识别到受支持的 3D 模型文件（支持 GLB/GLTF/OBJ/FBX/STL/PLY/ZIP）');
+        }
+      } catch (err) {
+        hide();
+        handleImportError(err instanceof Error ? err.message : '拖放导入失败');
+      }
+    },
+    [handleImportSuccess, handleImportError, message]
+  );
+
+  /* ---------------- 空间测距、3D 热点标注与相机机位书签 ---------------- */
+  const handleSurfacePick = useCallback(
+    (point: { x: number; y: number; z: number }) => {
+      if (interactionMode === 'measure') {
+        setMeasurePoints((prev) => {
+          if (prev.length >= 2) return [point];
+          return [...prev, point];
+        });
+      } else if (interactionMode === 'annotate') {
+        setPendingHotspotPoint(point);
+        setHotspotTitleInput(`标注点 ${hotspots.length + 1}`);
+        setHotspotDescInput('');
+      }
+    },
+    [interactionMode, hotspots.length]
+  );
+
+  const handleConfirmHotspot = () => {
+    if (!pendingHotspotPoint) return;
+    const pose = viewportExportRef.current?.getCurrentCameraPose();
+    const hs: HotspotAnnotation = {
+      id: `hs_${Date.now()}`,
+      title: hotspotTitleInput.trim() || `标注点 ${hotspots.length + 1}`,
+      description: hotspotDescInput.trim(),
+      position: pendingHotspotPoint,
+      cameraPosition: pose?.position,
+      cameraTarget: pendingHotspotPoint,
+    };
+    setHotspots((prev) => [...prev, hs]);
+    setActiveHotspotId(hs.id);
+    setPendingHotspotPoint(null);
+    setInteractionMode('normal');
+    markDirty();
+    message.success(`已添加 3D 热点标注「${hs.title}」`);
+  };
+
+  const handleSelectHotspot = useCallback((hs: HotspotAnnotation) => {
+    setActiveHotspotId((prev) => (prev === hs.id ? null : hs.id));
+    if (hs.cameraPosition) {
+      cameraControlRef.current?.setCameraPose(hs.cameraPosition, hs.position);
+    }
   }, []);
 
-  const handleExportClick = useCallback(() => {
-    addHistory({
-      actionType: 'export',
-      targetType: 'scene',
-      targetName: projectTitle,
-      description: `导出项目：${projectTitle}`,
-    });
-  }, [addHistory, projectTitle]);
+  const handleDeleteHotspot = useCallback(
+    (id: string) => {
+      setHotspots((prev) => prev.filter((h) => h.id !== id));
+      if (activeHotspotId === id) setActiveHotspotId(null);
+      markDirty();
+    },
+    [activeHotspotId, markDirty]
+  );
 
-  const handleSaveClick = useCallback(() => {
+  const handleSaveBookmark = useCallback(
+    (name: string) => {
+      const pose = viewportExportRef.current?.getCurrentCameraPose();
+      if (!pose) return;
+      const bm: CameraBookmark = {
+        id: `bm_${Date.now()}`,
+        name,
+        position: pose.position,
+        target: pose.target,
+      };
+      setBookmarks((prev) => [...prev, bm]);
+      markDirty();
+      message.success(`已保存相机机位「${name}」`);
+    },
+    [markDirty, message]
+  );
+
+  const handleSelectBookmark = useCallback((bm: CameraBookmark) => {
+    cameraControlRef.current?.setCameraPose(bm.position, bm.target);
+  }, []);
+
+  const handleDeleteBookmark = useCallback(
+    (id: string) => {
+      setBookmarks((prev) => prev.filter((b) => b.id !== id));
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const handlePlayBookmarkTour = useCallback(() => {
+    if (bookmarks.length < 2) return;
+    if (tourTimerRef.current) {
+      window.clearInterval(tourTimerRef.current);
+      tourTimerRef.current = null;
+      message.info('已停止机位巡游');
+      return;
+    }
+    let idx = 0;
+    cameraControlRef.current?.setCameraPose(bookmarks[0].position, bookmarks[0].target);
+    message.info(`开始巡游播放 ${bookmarks.length} 个机位`);
+    tourTimerRef.current = window.setInterval(() => {
+      idx = (idx + 1) % bookmarks.length;
+      cameraControlRef.current?.setCameraPose(bookmarks[idx].position, bookmarks[idx].target);
+      if (idx === bookmarks.length - 1 && tourTimerRef.current) {
+        window.clearInterval(tourTimerRef.current);
+        tourTimerRef.current = null;
+      }
+    }, 2200);
+  }, [bookmarks, message]);
+
+  /* ---------------- 动画、保存、自动保存、专业导出 ---------------- */
+  const handleCreateTurntableAnimation = useCallback(() => {
+    if (!selectedObject3D || !selectedNodeId) {
+      message.info('请先选中一个 3D 对象');
+      return;
+    }
+    const rootId = findTopObjectNodeId(selectedNodeId) || selectedNodeId;
+    const animId = `turntable_${Date.now()}`;
+    const startY = selectedObject3D.rotation.y;
+    const track = new THREE.NumberKeyframeTrack(
+      '.rotation[y]',
+      [0, 6],
+      [startY, startY + Math.PI * 2]
+    );
+    const clip = new THREE.AnimationClip(`${selectedObject3D.name || '对象'} 360°展示`, 6, [
+      track,
+    ]);
+    const now = new Date();
+    const animItem: AnimationItem = {
+      id: animId,
+      name: clip.name,
+      type: 'rotation',
+      targetId: rootId,
+      targetName: selectedObject3D.name || rootId,
+      status: 'stopped',
+      duration: 6000,
+      progress: 0,
+      easing: 'linear',
+      loop: true,
+      delay: 0,
+      enabled: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    animationControl.registerAnimatedObject(rootId, selectedObject3D, [clip], [animItem]);
+    panelsProps.onAddAnimations?.([animItem]);
+    animationControl.playAnimation(animId, true);
+    panelsProps.onAnimationPlay?.(animId, true);
+    setBottomPanelType('animation');
+    setBottomPanelCollapsed(false);
+    message.success(`已为「${selectedObject3D.name}」创建并播放 360° 旋转动画`);
+  }, [selectedObject3D, selectedNodeId, findTopObjectNodeId, animationControl, panelsProps, message]);
+
+  const handleSaveProject = useCallback(
+    async (silent = false) => {
+      const snapshot = await serializeSceneSnapshotAsync({
+        projectId: activeProjectId,
+        scene3DService,
+        sceneConfig,
+        lightingConfig,
+        cameraConfig,
+        postProcessingConfig,
+        weatherConfig,
+        rendererConfig,
+      });
+      snapshot.hotspots = hotspots;
+      snapshot.bookmarks = bookmarks;
+      snapshot.interactions = interactions;
+
+      const thumbnail =
+        captureViewportDataURL('image/jpeg', 0.8) || storedProjectRef.current?.thumbnail;
+      const existing = getProjectById(activeProjectId);
+
+      const saved = upsertProject({
+        id: activeProjectId,
+        title: projectTitle.trim() || '未命名场景',
+        description: existing?.description || '',
+        category: existing?.category || '自定义',
+        templateId: existing?.templateId || routeState?.templateId || 'studio-stage',
+        thumbnail,
+        objectCount: snapshot.objects.length,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        snapshot,
+      });
+
+      storedProjectRef.current = saved;
+      setIsDirty(false);
+      const timeStr = new Date().toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setLastSavedText(silent ? `自动保存 ${timeStr}` : `已保存 ${timeStr}`);
+      if (!silent) {
+        addHistory({
+          actionType: 'scene',
+          targetType: 'scene',
+          targetName: projectTitle,
+          description: `已保存项目快照（${snapshot.objects.length} 个对象）`,
+          logLevel: 'info',
+        });
+        message.success('项目快照、外部模型资产、机位与封面已保存到本地');
+      }
+    },
+    [
+      activeProjectId,
+      scene3DService,
+      sceneConfig,
+      lightingConfig,
+      cameraConfig,
+      postProcessingConfig,
+      weatherConfig,
+      rendererConfig,
+      hotspots,
+      bookmarks,
+      interactions,
+      projectTitle,
+      routeState?.templateId,
+      addHistory,
+      message,
+    ]
+  );
+
+  // 真自动保存（开启偏好且存在未保存改动时，20s 静默保存）+ 离开防丢失提醒
+  useEffect(() => {
+    if (!isDirty) return;
+    const prefs = loadPreferences();
+    let timer: number | undefined;
+    if (prefs.autoSaveEnabled) {
+      timer = window.setTimeout(() => {
+        handleSaveProject(true);
+      }, 20000);
+    }
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isDirty, handleSaveProject]);
+
+  /* ---------------- 独立可拖拽光源、3D 文字 / SVG 挤出、无代码交互状态 ---------------- */
+  const handleAddSceneLight = useCallback(
+    (kind: SceneLightKind) => {
+      const obj = createSceneLightObject(kind);
+      const objectId = `light_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      insertObjectIntoScene(objectId, obj, obj.name, { recordUndo: true, autoSelect: true });
+      setRightSidebarTab('interaction');
+      message.success(`已添加独立光源「${obj.name}」，可直接在视口拖拽布光`);
+    },
+    [insertObjectIntoScene, message]
+  );
+
+  const handleSceneLightParamsChange = useCallback(
+    (updates: Partial<SceneLightParams>) => {
+      if (!selectedObject3D || !selectedObject3D.userData?.isSceneLight) return;
+      updateSceneLightParams(selectedObject3D, updates);
+      setLightParamsRevision((v) => v + 1);
+      markDirty();
+    },
+    [selectedObject3D, markDirty]
+  );
+
+  const handleCreate3DText = useCallback(() => {
+    const obj = createExtrudedTextObject({
+      text: textInput,
+      depth: textDepth,
+      bevelEnabled: textBevel,
+      color: textColor,
+      fontWeight: textWeight,
+    });
+    if (!obj) {
+      message.warning('请输入有效的文字内容');
+      return;
+    }
+    const objectId = `text3d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    insertObjectIntoScene(objectId, obj, obj.name, { recordUndo: true, autoSelect: true });
+    setTextModalOpen(false);
+    message.success(`已生成 3D 立体文字「${textInput.trim().slice(0, 14)}」`);
+  }, [textInput, textDepth, textBevel, textColor, textWeight, insertObjectIntoScene, message]);
+
+  const handleCreateSVG = useCallback(() => {
+    try {
+      const obj = createExtrudedSVGObject({
+        svgMarkup: svgMarkupInput,
+        name: svgNameInput.trim() || 'SVG 立体徽标',
+        depth: svgDepth,
+        bevelEnabled: svgBevel,
+        overrideColor: svgUseOverrideColor ? svgOverrideColor : undefined,
+      });
+      if (!obj) {
+        message.warning('未能从 SVG 中提取到可挤出路径，请检查 SVG 内容');
+        return;
+      }
+      const objectId = `svg3d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      insertObjectIntoScene(objectId, obj, obj.name, { recordUndo: true, autoSelect: true });
+      setSvgModalOpen(false);
+      message.success(`已挤出 3D SVG 徽标「${obj.name}」`);
+    } catch (err) {
+      message.error(`SVG 解析失败: ${err instanceof Error ? err.message : '格式错误'}`);
+    }
+  }, [
+    svgMarkupInput,
+    svgNameInput,
+    svgDepth,
+    svgBevel,
+    svgUseOverrideColor,
+    svgOverrideColor,
+    insertObjectIntoScene,
+    message,
+  ]);
+
+  const handleAddBuiltinSVG = useCallback(
+    (presetId: string) => {
+      const preset = BUILTIN_SVG_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      const obj = createExtrudedSVGObject({
+        svgMarkup: preset.svg,
+        name: preset.name,
+        depth: 0.28,
+        bevelEnabled: true,
+      });
+      if (!obj) return;
+      const objectId = `svg3d_${preset.id}_${Date.now()}`;
+      insertObjectIntoScene(objectId, obj, obj.name, { recordUndo: true, autoSelect: true });
+      message.success(`已添加 3D 矢量徽标「${preset.name}」`);
+    },
+    [insertObjectIntoScene, message]
+  );
+
+  const selectedRootObjectId = selectedNodeId ? findTopObjectNodeId(selectedNodeId) : null;
+
+  const handleInteractionChange = useCallback(
+    (nextCfg: ObjectInteractionConfig) => {
+      if (!selectedRootObjectId) return;
+      setInteractions((prev) => ({ ...prev, [selectedRootObjectId]: nextCfg }));
+      markDirty();
+    },
+    [selectedRootObjectId, markDirty]
+  );
+
+  const handleTogglePreviewMode = useCallback(() => {
+    setPreviewMode((prev) => {
+      const next = !prev;
+      setActiveInteractionIds({});
+      if (next) {
+        setInteractionMode('normal');
+        dispatch(selectNode(null));
+        const activeCount = Object.values(interactions).filter((i) => i?.enabled).length;
+        message.info(
+          activeCount > 0
+            ? `已进入交互预览模式（${activeCount} 个对象已配置交互态，点击或悬停体验）`
+            : '已进入交互预览模式（可先在右侧「交互」面板为物体绑定点击/悬停状态）'
+        );
+      } else {
+        message.info('已退出交互预览，场景已还原至编辑默认态');
+      }
+      return next;
+    });
+  }, [dispatch, interactions, message]);
+
+  const handlePreviewClick = useCallback(
+    (objectId: string) => {
+      const cfg = interactions[objectId];
+      if (!cfg?.enabled || cfg.trigger !== 'click') return;
+      setActiveInteractionIds((prev) => ({ ...prev, [objectId]: !prev[objectId] }));
+    },
+    [interactions]
+  );
+
+  const handlePreviewHover = useCallback(
+    (objectId: string, hovered: boolean) => {
+      const cfg = interactions[objectId];
+      if (!cfg?.enabled || cfg.trigger !== 'hover') return;
+      setActiveInteractionIds((prev) => ({ ...prev, [objectId]: hovered }));
+    },
+    [interactions]
+  );
+
+  const handleExportTransparentPNG = useCallback(
+    (scaleFactor: 1 | 2 | 4 = 1) => {
+      const ok = viewportExportRef.current?.captureTransparentPNG(projectTitle, scaleFactor);
+      if (ok) {
+        message.success(`已导出透明背景 ${scaleFactor}x 高清 PNG 渲染图`);
+      } else {
+        message.error('导出透明 PNG 失败');
+      }
+    },
+    [projectTitle, message]
+  );
+
+  const handleExportR3FCode = useCallback(() => {
+    const code = generateR3FCodeSnippet({
+      scene3DService,
+      projectTitle,
+      backgroundColor: sceneConfig.background?.color || '#16181d',
+      contactShadows: sceneConfig.studioStage?.contactShadows ?? true,
+      reflectiveFloor: sceneConfig.studioStage?.reflectiveFloor ?? false,
+    });
+    setR3fCodeText(code);
+    setR3fModalOpen(true);
+  }, [scene3DService, projectTitle, sceneConfig.background?.color, sceneConfig.studioStage]);
+
+  const handleRecord360Video = useCallback(async () => {
+    if (recordingProgress !== null) return;
+    setRecordingProgress(0);
+    message.info('开始录制 6 秒 360° 展示视频，请勿切换标签页...');
+    const res = await viewportExportRef.current?.record360Video(projectTitle, (pct) => {
+      setRecordingProgress(pct);
+    });
+    setRecordingProgress(null);
+    if (res?.success) {
+      message.success(res.message);
+    } else {
+      message.warning(res?.message || '录制失败');
+    }
+  }, [recordingProgress, projectTitle, message]);
+
+  const handleExportStandaloneHTML = useCallback(async () => {
+    const hide = message.loading('正在打包独立交互式 HTML 展示页...', 0);
+    try {
+      const res = await exportStandaloneHTMLViewer({
+        scene3DService,
+        projectTitle,
+        backgroundColor: sceneConfig.background?.color || '#16181d',
+        hotspots,
+        bookmarks,
+      });
+      hide();
+      if (res.success) message.success(res.message);
+      else message.warning(res.message);
+    } catch (err) {
+      hide();
+      message.error(`导出失败: ${err instanceof Error ? err.message : '未知错误'}`);
+    }
+  }, [scene3DService, projectTitle, sceneConfig.background?.color, hotspots, bookmarks, message]);
+
+  const handleExportGLB = useCallback(async () => {
+    const res = await exportSceneToGLTF(scene3DService, projectTitle, true);
+    if (res.success) {
+      message.success(res.message);
+      addHistory({
+        actionType: 'export',
+        targetType: 'scene',
+        targetName: projectTitle,
+        description: res.message,
+      });
+    } else {
+      message.warning(res.message);
+    }
+  }, [scene3DService, projectTitle, message, addHistory]);
+
+  const handleExportGLTF = useCallback(async () => {
+    const res = await exportSceneToGLTF(scene3DService, projectTitle, false);
+    if (res.success) message.success(res.message);
+    else message.warning(res.message);
+  }, [scene3DService, projectTitle, message]);
+
+  const handleExportJSON = useCallback(() => {
+    const snapshot = serializeSceneSnapshot({
+      scene3DService,
+      sceneConfig,
+      lightingConfig,
+      cameraConfig,
+      postProcessingConfig,
+      weatherConfig,
+      rendererConfig,
+    });
+    snapshot.hotspots = hotspots;
+    snapshot.bookmarks = bookmarks;
+    snapshot.interactions = interactions;
+    exportSceneToJSON(snapshot, projectTitle);
+    message.success(`已导出 ${projectTitle}.cerebro.json`);
+  }, [
+    scene3DService,
+    sceneConfig,
+    lightingConfig,
+    cameraConfig,
+    postProcessingConfig,
+    weatherConfig,
+    rendererConfig,
+    hotspots,
+    bookmarks,
+    interactions,
+    projectTitle,
+    message,
+  ]);
+
+  const handleScreenshot = useCallback(() => {
+    const ok = downloadViewportScreenshot(projectTitle);
+    if (ok) message.success('已下载当前视口 PNG 渲染图');
+    else message.error('未能捕获视口画布');
+  }, [projectTitle, message]);
+
+  const handleClearScene = useCallback(() => {
+    dispatch(selectNode(null));
+    dispatch(clearSceneObjectsOnly());
+    scene3DService.clearSceneObjectsOnly();
+    setHotspots([]);
+    setMeasurePoints([]);
+    setInteractions({});
+    setActiveInteractionIds({});
+    clearCommands();
+    markDirty();
     addHistory({
       actionType: 'scene',
       targetType: 'scene',
       targetName: projectTitle,
-      description: `保存项目：${projectTitle}`,
+      description: '已清空场景中的所有用户对象',
+      logLevel: 'info',
     });
-  }, [addHistory, projectTitle]);
+    message.success('场景对象已清空');
+  }, [scene3DService, dispatch, clearCommands, markDirty, addHistory, projectTitle, message]);
 
-  const rightActions = RIGHT_TOOLBAR_ACTIONS.map(act => {
-    if (act.id === 'export') return { ...act, onClick: handleExportClick };
-    if (act.id === 'save') return { ...act, onClick: handleSaveClick };
-    return act;
-  });
+  /* ---------------- 大纲节点选择与显隐（含光源节点真联动） ---------------- */
+  const handleOutlinerSelect = useCallback(
+    (nodeId: string, multi?: boolean) => {
+      if (nodeId === 'ambient-light' || nodeId === 'directional-light') {
+        dispatch(selectNode(null));
+        setRightSidebarTab('lighting');
+        return;
+      }
+      if (multi) {
+        dispatch(toggleNodeSelection(nodeId));
+      } else {
+        dispatch(selectNode(nodeId));
+      }
+    },
+    [dispatch]
+  );
 
-  // 工具栏左侧按钮 - 使用原有的配置并覆盖onClick
-  const leftActions = getLeftToolbarActions().map(action => {
-    switch (action.id) {
-      case 'import':
-        return { ...action, onClick: () => setImportPanelVisible(true) };
-      case 'undo':
-        return { ...action, onClick: () => addHistory({ actionType: 'undo', targetType: 'scene', targetName: projectTitle, description: '撤回一次操作' }) };
-      case 'redo':
-        return { ...action, onClick: () => addHistory({ actionType: 'redo', targetType: 'scene', targetName: projectTitle, description: '重做一次操作' }) };
-      case 'delete':
-        return { ...action, onClick: () => addHistory({ actionType: 'delete', targetType: 'scene', targetName: projectTitle, description: '删除选中对象' }) };
-      case 'clear':
-        return { 
-          ...action, 
-          onClick: () => {
-            // 清空3D服务中的场景对象（恢复到初始状态）
-            const result = scene3DService.clearSceneObjectsOnly();
-            
-            // 清空Redux中的场景节点（恢复到初始状态）
-            dispatch(clearSceneObjectsOnly());
-            
-            // 记录操作历史
-            if (result.success) {
-              addHistory({ 
-                actionType: 'scene', 
-                targetType: 'scene', 
-                targetName: projectTitle, 
-                description: result.message || '清空场景对象，恢复到初始状态',
-                logLevel: 'info'
-              });
-              message.success(result.message);
-            } else {
-              addHistory({ 
-                actionType: 'scene', 
-                targetType: 'scene', 
-                targetName: projectTitle, 
-                description: `清空失败: ${result.message}`,
-                logLevel: 'error'
-              });
-              message.error(result.message);
-            }
-          }
-        };
-      case 'copy':
-        return { ...action, onClick: () => addHistory({ actionType: 'create', targetType: 'scene', targetName: projectTitle, description: '复制选中对象' }) };
-      default:
-        return action;
+  const handleNodeVisibilityToggle = useCallback(
+    (nodeId: string, visible: boolean) => {
+      dispatch(toggleNodeVisibility(nodeId));
+      if (nodeId === 'ambient-light') {
+        dispatch(setAmbientLight({ enabled: visible }));
+        markDirty();
+        return;
+      }
+      if (nodeId === 'directional-light') {
+        dispatch(setDirectionalLight({ enabled: visible }));
+        markDirty();
+        return;
+      }
+      const rootId = findTopObjectNodeId(nodeId);
+      if (rootId) {
+        scene3DService.setObjectVisibility(rootId, visible);
+      }
+      refreshSelectedObjectState();
+      markDirty();
+    },
+    [dispatch, findTopObjectNodeId, scene3DService, refreshSelectedObjectState, markDirty]
+  );
+
+  const handleApplyMaterialPreset = useCallback(
+    (presetId: string) => {
+      const ok = applyMaterialPreset(presetId);
+      if (ok) message.success('已应用 PBR 材质预设');
+      else message.info('请先在视口或场景大纲中选中一个 3D 对象');
+    },
+    [applyMaterialPreset, message]
+  );
+
+  const handleRealAnimationPlay = useCallback(
+    (animationId: string, loop?: boolean) => {
+      animationControl.playAnimation(animationId, loop ?? true);
+      panelsProps.onAnimationPlay?.(animationId, loop);
+    },
+    [animationControl, panelsProps]
+  );
+
+  const handleRealAnimationPause = useCallback(
+    (animationId: string) => {
+      animationControl.pauseAnimation(animationId);
+      panelsProps.onAnimationPause?.(animationId);
+    },
+    [animationControl, panelsProps]
+  );
+
+  const handleRealAnimationStop = useCallback(
+    (animationId: string) => {
+      animationControl.stopAnimation(animationId);
+      panelsProps.onAnimationStop?.(animationId);
+    },
+    [animationControl, panelsProps]
+  );
+
+  const handleRealProgressChange = useCallback(
+    (animationId: string, progress: number) => {
+      animationControl.setAnimationProgress(animationId, progress);
+      panelsProps.onProgressChange?.(animationId, progress);
+    },
+    [animationControl, panelsProps]
+  );
+
+  const handleRealSpeedChange = useCallback(
+    (speed: number) => {
+      animationControl.setPlaybackSpeed(speed);
+      panelsProps.onSpeedChange?.(speed);
+    },
+    [animationControl, panelsProps]
+  );
+
+  /* ---------------- 全局快捷键（Ctrl+K / Ctrl+Z/Y/D/G/S / Delete / Isolate /） ---------------- */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const inInput =
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable;
+
+      const isMod = event.ctrlKey || event.metaKey;
+
+      if (isMod && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+        return;
+      }
+
+      if (isMod && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        handleSaveProject(false);
+        return;
+      }
+
+      if (inInput) return;
+
+      if (event.key === '/' && !isMod && !event.altKey) {
+        event.preventDefault();
+        handleToggleIsolate();
+        return;
+      }
+
+      if (isMod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        const undone = performUndo();
+        if (undone) message.info(`已撤销：${undone.description}`);
+        return;
+      }
+
+      if (
+        (isMod && event.key.toLowerCase() === 'y') ||
+        (isMod && event.shiftKey && event.key.toLowerCase() === 'z')
+      ) {
+        event.preventDefault();
+        const redone = performRedo();
+        if (redone) message.info(`已重做：${redone.description}`);
+        return;
+      }
+
+      if (isMod && event.key.toLowerCase() === 'd') {
+        event.preventDefault();
+        handleDuplicateNode();
+        return;
+      }
+
+      if (isMod && event.key.toLowerCase() === 'g' && !event.shiftKey) {
+        event.preventDefault();
+        handleGroupSelected();
+        return;
+      }
+
+      if (isMod && event.shiftKey && event.key.toLowerCase() === 'g') {
+        event.preventDefault();
+        handleUngroupNode();
+        return;
+      }
+
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (selectedNodeIds.length > 1) {
+          event.preventDefault();
+          handleBatchDelete();
+        } else if (selectedNodeId) {
+          event.preventDefault();
+          handleDeleteNode();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleSaveProject,
+    handleToggleIsolate,
+    performUndo,
+    performRedo,
+    handleDuplicateNode,
+    handleGroupSelected,
+    handleUngroupNode,
+    handleBatchDelete,
+    handleDeleteNode,
+    selectedNodeId,
+    selectedNodeIds,
+    message,
+  ]);
+
+  /* ---------------- 视口右键菜单 ---------------- */
+  const viewportContextMenu: MenuProps['items'] = useMemo(() => {
+    if (hasSelectedObject && selectedNodeId) {
+      const node = findNodeById(sceneNodes, selectedNodeId);
+      return [
+        { key: 'focus', icon: <AimOutlined />, label: '聚焦此对象 (F)', onClick: () => handleFocusNode() },
+        { key: 'dup', icon: <CopyOutlined />, label: '复制对象 (Ctrl+D)', onClick: () => handleDuplicateNode() },
+        { key: 'ground', icon: <VerticalAlignBottomOutlined />, label: '贴地对齐 (Y=0)', onClick: () => handleAlignSelected('ground-y') },
+        {
+          key: 'isolate',
+          icon: <BorderOuterOutlined />,
+          label: isolatedNodeId ? '退出孤立查看 (/)' : '孤立查看此对象 (/)',
+          onClick: () => handleToggleIsolate(),
+        },
+        {
+          key: 'lock',
+          icon: node?.locked ? <UnlockOutlined /> : <LockOutlined />,
+          label: node?.locked ? '解锁对象' : '锁定对象（防误点）',
+          onClick: () => handleToggleLock(selectedNodeId),
+        },
+        {
+          key: 'hide',
+          icon: <EyeInvisibleOutlined />,
+          label: '隐藏对象 (H)',
+          onClick: () => handleNodeVisibilityToggle(selectedNodeId, false),
+        },
+        { type: 'divider' },
+        { key: 'del', icon: <DeleteOutlined />, label: '删除对象 (Delete)', danger: true, onClick: () => handleDeleteNode() },
+      ];
     }
-  });
+
+    return [
+      { key: 'cmd', icon: <SearchOutlined />, label: '打开命令面板 (Ctrl+K)', onClick: () => setCommandPaletteOpen(true) },
+      { key: 'add-box', icon: <PlusOutlined />, label: '快速添加立方体', onClick: () => handleAddBuiltinObject('box') },
+      { key: 'add-sphere', icon: <PlusOutlined />, label: '快速添加球体', onClick: () => handleAddBuiltinObject('sphere') },
+      { type: 'divider' },
+      { key: 'reset-cam', icon: <HomeOutlined />, label: '重置视角 (Home)', onClick: () => cameraControlRef.current?.resetCamera() },
+    ];
+  }, [
+    hasSelectedObject,
+    selectedNodeId,
+    sceneNodes,
+    isolatedNodeId,
+    findNodeById,
+    handleFocusNode,
+    handleDuplicateNode,
+    handleAlignSelected,
+    handleToggleIsolate,
+    handleToggleLock,
+    handleNodeVisibilityToggle,
+    handleDeleteNode,
+    handleAddBuiltinObject,
+  ]);
+
+  /* ---------------- 全局命令面板列表 (Ctrl+K) ---------------- */
+  const commandItems: CommandPaletteItem[] = useMemo(() => {
+    const items: CommandPaletteItem[] = [];
+
+    // 1. 创建基础几何与组合道具
+    [...PRIMITIVE_ASSETS, ...ASSEMBLY_ASSETS].forEach((asset) => {
+      items.push({
+        id: `add_${asset.kind}`,
+        title: `添加 ${asset.name}`,
+        subtitle: asset.description,
+        group: '创建对象',
+        keywords: `add create primitive ${asset.kind} ${asset.name}`,
+        run: () => handleAddBuiltinObject(asset.kind),
+      });
+    });
+
+    // 1.5 3D 立体文字、SVG Logo 与独立可拖拽光源
+    items.push(
+      {
+        id: 'create_3d_text',
+        title: '创建 3D 立体倒角文字...',
+        subtitle: '支持中文/英文离线挤出与倒角',
+        group: '创建对象',
+        keywords: 'text 3d font extrude 文字 立体字',
+        run: () => setTextModalOpen(true),
+      },
+      {
+        id: 'create_svg_logo',
+        title: '创建 SVG Logo 矢量挤出...',
+        subtitle: '上传或粘贴 SVG 自动倒角成 3D',
+        group: '创建对象',
+        keywords: 'svg logo vector extrude 矢量 徽标',
+        run: () => setSvgModalOpen(true),
+      },
+      ...SCENE_LIGHT_ASSETS.map((l) => ({
+        id: `create_light_${l.kind}`,
+        title: `添加独立光源：${l.name}`,
+        subtitle: l.description,
+        group: '创建对象' as const,
+        keywords: `light point spot directional softbox 灯光 光源 ${l.name}`,
+        run: () => handleAddSceneLight(l.kind),
+      }))
+    );
+
+    // 2. 着色模式
+    (
+      [
+        ['pbr', 'PBR 实景模式'],
+        ['clay', '纯白素模模式 (Clay)'],
+        ['wireframe', '全局拓扑线框模式'],
+        ['normals', '法线视图检视模式'],
+        ['uv', 'UV 棋盘格检查模式'],
+      ] as [ShadingMode, string][]
+    ).forEach(([mode, label]) => {
+      items.push({
+        id: `shading_${mode}`,
+        title: `切换着色：${label}`,
+        group: '环境与着色',
+        keywords: `shading render ${mode} ${label}`,
+        run: () => setShadingMode(mode),
+      });
+    });
+
+    // 3. HDRI 预设
+    HDRI_PRESETS.forEach((p) => {
+      items.push({
+        id: `hdri_${p.id}`,
+        title: `环境反射：${p.name}`,
+        subtitle: p.subtitle,
+        group: '环境与着色',
+        keywords: `hdri ibl env lighting ${p.id} ${p.name}`,
+        run: () =>
+          dispatch(
+            updateSceneConfig({
+              environment: {
+                type: 'preset',
+                preset: p.id as HdriPresetId,
+                intensity: sceneConfig.environment.intensity ?? 1,
+              },
+            })
+          ),
+      });
+    });
+
+    // 4. PBR 材质预设
+    MATERIAL_PRESETS.forEach((mat) => {
+      items.push({
+        id: `mat_${mat.id}`,
+        title: `应用材质：${mat.name}`,
+        subtitle: `金属度 ${mat.metalness} · 粗糙度 ${mat.roughness}`,
+        group: 'PBR 材质',
+        keywords: `material pbr ${mat.id} ${mat.name}`,
+        run: () => handleApplyMaterialPreset(mat.id),
+      });
+    });
+
+    // 5. 视口专业工具
+    items.push(
+      {
+        id: 'tool_measure',
+        title: '开启 / 关闭 空间两点测距标尺',
+        group: '视口工具',
+        keywords: 'measure ruler distance 测距 标尺',
+        run: () => setInteractionMode((m) => (m === 'measure' ? 'normal' : 'measure')),
+      },
+      {
+        id: 'tool_annotate',
+        title: '开启 / 关闭 3D 热点标注模式',
+        group: '视口工具',
+        keywords: 'hotspot annotation pin 热点 标注',
+        run: () => setInteractionMode((m) => (m === 'annotate' ? 'normal' : 'annotate')),
+      },
+      {
+        id: 'tool_light_helper',
+        title: '显示 / 隐藏 3D 灯光辅助器',
+        group: '视口工具',
+        keywords: 'light helper 灯光 辅助器',
+        run: () =>
+          dispatch(
+            updateSceneConfig({
+              helpers: {
+                ...sceneConfig.helpers,
+                lightHelper: !sceneConfig.helpers.lightHelper,
+              },
+            })
+          ),
+      },
+      {
+        id: 'tool_isolate',
+        title: '孤立查看当前选中对象',
+        group: '视口工具',
+        shortcut: '/',
+        keywords: 'isolate focus 孤立',
+        run: () => handleToggleIsolate(),
+      },
+      {
+        id: 'tool_preview_mode',
+        title: previewMode ? '退出交互预览模式' : '进入无代码交互预览模式',
+        group: '视口工具',
+        keywords: 'preview interactive states events 预览 交互',
+        run: () => handleTogglePreviewMode(),
+      },
+      {
+        id: 'tool_reflective_floor',
+        title: '开启 / 关闭 棚拍镜面反射展台',
+        group: '环境与着色',
+        keywords: 'reflector mirror floor stage 镜面 反射 展台',
+        run: () =>
+          dispatch(
+            updateSceneConfig({
+              studioStage: {
+                contactShadows: sceneConfig.studioStage?.contactShadows ?? true,
+                shadowOpacity: sceneConfig.studioStage?.shadowOpacity ?? 0.52,
+                shadowBlur: sceneConfig.studioStage?.shadowBlur ?? 2.2,
+                reflectiveFloor: !(sceneConfig.studioStage?.reflectiveFloor ?? false),
+                reflectorMirror: sceneConfig.studioStage?.reflectorMirror ?? 0.48,
+                reflectorRoughness: sceneConfig.studioStage?.reflectorRoughness ?? 0.35,
+                reflectorColor: sceneConfig.studioStage?.reflectorColor || '#171a21',
+              },
+            })
+          ),
+      },
+      {
+        id: 'tool_clean',
+        title: '切换纯净预览模式',
+        group: '视口工具',
+        keywords: 'preview clean 预览',
+        run: () => setCleanMode((v) => !v),
+      },
+      {
+        id: 'tool_turntable_anim',
+        title: '为选中对象添加 360° 旋转展示动画',
+        group: '视口工具',
+        keywords: 'animation turntable rotate 动画 旋转',
+        run: () => handleCreateTurntableAnimation(),
+      }
+    );
+
+    // 6. 保存与交付导出
+    items.push(
+      {
+        id: 'act_save',
+        title: '保存项目快照与封面到本地',
+        group: '保存与导出',
+        shortcut: 'Ctrl+S',
+        keywords: 'save 保存',
+        run: () => handleSaveProject(false),
+      },
+      {
+        id: 'act_html',
+        title: '导出独立可分享交互展示网页 (.html)',
+        group: '保存与导出',
+        keywords: 'export html viewer share 网页',
+        run: () => handleExportStandaloneHTML(),
+      },
+      {
+        id: 'act_r3f',
+        title: '导出 React Three Fiber 代码 (.tsx)',
+        group: '保存与导出',
+        keywords: 'export react r3f code tsx 代码',
+        run: () => handleExportR3FCode(),
+      },
+      {
+        id: 'act_tpng',
+        title: '导出透明底高清渲染图 1x (.png)',
+        group: '保存与导出',
+        keywords: 'export transparent png render 透明',
+        run: () => handleExportTransparentPNG(1),
+      },
+      {
+        id: 'act_tpng_2x',
+        title: '导出透明底超清渲染图 2x (.png)',
+        group: '保存与导出',
+        keywords: 'export transparent png 2x hd 透明 超清',
+        run: () => handleExportTransparentPNG(2),
+      },
+      {
+        id: 'act_tpng_4x',
+        title: '导出透明底 4K 超分渲染图 4x (.png)',
+        group: '保存与导出',
+        keywords: 'export transparent png 4x 4k 透明 超分',
+        run: () => handleExportTransparentPNG(4),
+      },
+      {
+        id: 'act_video',
+        title: '录制 360° 转盘展示视频 (.webm)',
+        group: '保存与导出',
+        keywords: 'record video webm 360 视频 录制',
+        run: () => handleRecord360Video(),
+      },
+      {
+        id: 'act_glb',
+        title: '导出标准 GLB 3D 模型',
+        group: '保存与导出',
+        keywords: 'export glb gltf 模型',
+        run: () => handleExportGLB(),
+      }
+    );
+
+    return items;
+  }, [
+    handleAddBuiltinObject,
+    handleAddSceneLight,
+    dispatch,
+    sceneConfig.environment.intensity,
+    sceneConfig.helpers,
+    sceneConfig.studioStage,
+    previewMode,
+    handleTogglePreviewMode,
+    handleApplyMaterialPreset,
+    handleToggleIsolate,
+    handleCreateTurntableAnimation,
+    handleSaveProject,
+    handleExportStandaloneHTML,
+    handleExportR3FCode,
+    handleExportTransparentPNG,
+    handleRecord360Video,
+    handleExportGLB,
+  ]);
+
+  const enhancedPanelsProps = {
+    ...panelsProps,
+    onApplyMaterialPreset: handleApplyMaterialPreset,
+    onAnimationPlay: handleRealAnimationPlay,
+    onAnimationPause: handleRealAnimationPause,
+    onAnimationStop: handleRealAnimationStop,
+    onProgressChange: handleRealProgressChange,
+    onSpeedChange: handleRealSpeedChange,
+    interactionConfig: selectedRootObjectId ? interactions[selectedRootObjectId] : undefined,
+    onInteractionChange: handleInteractionChange,
+    onEnterPreviewMode: () => {
+      if (!previewMode) handleTogglePreviewMode();
+    },
+    sceneLightKind: selectedObject3D?.userData?.isSceneLight
+      ? (selectedObject3D.userData.lightKind as SceneLightKind)
+      : null,
+    sceneLightParams: selectedObject3D?.userData?.isSceneLight
+      ? (selectedObject3D.userData.lightParams as SceneLightParams)
+      : null,
+    onSceneLightParamsChange: handleSceneLightParamsChange,
+  };
+
+  const effectiveBottomHeight = bottomPanelCollapsed
+    ? COLLAPSED_BOTTOM_HEIGHT
+    : bottomPanelHeight;
+
+  const isolatedNodeName = isolatedNodeId
+    ? findNodeById(sceneNodes, isolatedNodeId)?.name || isolatedNodeId
+    : null;
 
   return (
     <div className="project-page">
       <div className="project-layout">
-        {/* 工具栏 */}
         <Toolbar
           projectTitle={projectTitle}
-          onTitleChange={setProjectTitle}
-          leftActions={leftActions}
-          rightActions={rightActions}
-          projectLogo={projectLogo}
-          onLogoClick={() => navigate('/')}
+          onTitleChange={(val) => {
+            setProjectTitle(val);
+            markDirty();
+          }}
+          onBackHome={() => navigate('/')}
+          isDirty={isDirty}
+          lastSavedText={lastSavedText}
+          hasSelection={hasSelectedObject}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          cleanMode={cleanMode}
+          onToggleCleanMode={() => setCleanMode((v) => !v)}
+          previewMode={previewMode}
+          onTogglePreviewMode={handleTogglePreviewMode}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onAddBuiltinObject={handleAddBuiltinObject}
+          onOpenTextModal={() => setTextModalOpen(true)}
+          onOpenSVGModal={() => setSvgModalOpen(true)}
+          onAddSceneLight={handleAddSceneLight}
+          onOpenImport={() => setImportPanelVisible(true)}
+          onUndo={() => {
+            const cmd = performUndo();
+            if (cmd) message.info(`已撤销：${cmd.description}`);
+          }}
+          onRedo={() => {
+            const cmd = performRedo();
+            if (cmd) message.info(`已重做：${cmd.description}`);
+          }}
+          onDuplicate={() => handleDuplicateNode()}
+          onDelete={() =>
+            selectedNodeIds.length > 1 ? handleBatchDelete() : handleDeleteNode()
+          }
+          onClearScene={handleClearScene}
+          onSave={() => handleSaveProject(false)}
+          onScreenshot={handleScreenshot}
+          onExportTransparentPNG={handleExportTransparentPNG}
+          onRecord360Video={handleRecord360Video}
+          onExportStandaloneHTML={handleExportStandaloneHTML}
+          onExportR3FCode={handleExportR3FCode}
+          onExportGLB={handleExportGLB}
+          onExportGLTF={handleExportGLTF}
+          onExportJSON={handleExportJSON}
         />
 
-        {/* 主要内容区域 */}
         <div className="layout-main">
-          {/* 左侧场景树 */}
-          <div className="layout-sidebar">
-            <SceneTree
-              sceneData={sceneNodes}
-              selectedNodeId={selectedNodeId || ''}
-              onNodeSelect={handleNodeSelect}
-              onNodeVisibilityChange={handleNodeVisibilityToggle}
-            />
-          </div>
+          {!cleanMode && !previewMode && (
+            <div className="layout-sidebar">
+              <SceneTree
+                sceneData={sceneNodes}
+                selectedNodeId={selectedNodeId || ''}
+                selectedNodeIds={selectedNodeIds}
+                isolatedNodeId={isolatedNodeId}
+                onNodeSelect={handleOutlinerSelect}
+                onNodeVisibilityChange={handleNodeVisibilityToggle}
+                onNodeLockToggle={handleToggleLock}
+                onNodeIsolateToggle={handleToggleIsolate}
+                onNodeFocus={handleFocusNode}
+                onNodeDuplicate={handleDuplicateNode}
+                onNodeDelete={handleDeleteNode}
+                onNodeRename={handleRenameNode}
+                onAddBuiltinObject={handleAddBuiltinObject}
+                onNodeDrop={handleNodeDrop}
+                onGroupSelected={handleGroupSelected}
+                onUngroupNode={handleUngroupNode}
+                onAlignSelected={handleAlignSelected}
+                onBatchDelete={handleBatchDelete}
+              />
+            </div>
+          )}
 
-          {/* 中间画布区域 - 现在完全通过Redux管理状态 */}
           <div className="layout-center">
             <div className="canvas-container">
               <Canvas3D
                 width="100%"
                 height="100%"
-                className=""
+                backgroundColor={sceneConfig.background?.color || '#16181d'}
+                cleanMode={cleanMode}
                 scene3DService={scene3DService}
+                cameraControlRef={cameraControlRef}
+                onTransformChange={refreshSelectedObjectState}
+                onTransformCommit={handleViewportTransformCommit}
+                onFocusSelected={() => handleFocusNode()}
+                shadingMode={shadingMode}
+                onShadingModeChange={setShadingMode}
+                interactionMode={interactionMode}
+                onInteractionModeChange={(mode) => {
+                  setInteractionMode(mode);
+                  if (mode !== 'measure') setMeasurePoints([]);
+                }}
+                bookmarks={bookmarks}
+                onSaveBookmark={handleSaveBookmark}
+                onSelectBookmark={handleSelectBookmark}
+                onDeleteBookmark={handleDeleteBookmark}
+                onPlayBookmarkTour={handlePlayBookmarkTour}
+                hotspots={hotspots}
+                activeHotspotId={activeHotspotId}
+                onSelectHotspot={handleSelectHotspot}
+                onDeleteHotspot={handleDeleteHotspot}
+                onSurfacePick={handleSurfacePick}
+                measurePoints={measurePoints}
+                onClearMeasure={() => setMeasurePoints([])}
+                isolatedNodeName={isolatedNodeName}
+                onExitIsolate={() => dispatch(setIsolatedNode(null))}
+                recordingProgress={recordingProgress}
+                exportRef={viewportExportRef}
+                onDropFiles={handleCanvasDropFiles}
+                viewportContextMenu={viewportContextMenu}
+                previewMode={previewMode}
+                onExitPreviewMode={handleTogglePreviewMode}
+                interactions={interactions}
+                activeInteractionIds={activeInteractionIds}
+                onPreviewClick={handlePreviewClick}
+                onPreviewHover={handlePreviewHover}
               />
             </div>
 
-            {/* 底部面板 */}
-            <ResizablePanel
-              initialHeight={bottomPanelHeight}
-              minHeight={0}
-              maxHeight={400}
-              position="bottom"
-              onHeightChange={setBottomPanelHeight}
-            >
-              <BottomPanel
-                defaultActiveType={bottomPanelType}
-                onTypeChange={handleBottomPanelTypeChange}
-                height={bottomPanelHeight - 4} // 减去边框高度
-                logs={logs}
-              />
-            </ResizablePanel>
+            {!cleanMode && !previewMode && (
+              <ResizablePanel
+                initialHeight={effectiveBottomHeight}
+                minHeight={COLLAPSED_BOTTOM_HEIGHT}
+                maxHeight={360}
+                position="bottom"
+                onHeightChange={(h) => {
+                  if (h <= COLLAPSED_BOTTOM_HEIGHT + 8) {
+                    setBottomPanelCollapsed(true);
+                  } else {
+                    setBottomPanelCollapsed(false);
+                    setBottomPanelHeight(h);
+                  }
+                }}
+              >
+                <BottomPanel
+                  defaultActiveType={bottomPanelType}
+                  onTypeChange={setBottomPanelType}
+                  height={effectiveBottomHeight}
+                  isCollapsed={bottomPanelCollapsed}
+                  onToggleCollapse={() => setBottomPanelCollapsed((v) => !v)}
+                  logs={logs}
+                  hasSelectedObject={hasSelectedObject}
+                  onAddBuiltinObject={handleAddBuiltinObject}
+                  onApplyMaterialPreset={handleApplyMaterialPreset}
+                  onOpenImport={() => setImportPanelVisible(true)}
+                  onOpenTextModal={() => setTextModalOpen(true)}
+                  onOpenSVGModal={() => setSvgModalOpen(true)}
+                  onAddBuiltinSVG={handleAddBuiltinSVG}
+                  onAddSceneLight={handleAddSceneLight}
+                  animations={panelsProps.animationState?.animations || []}
+                  selectedAnimationId={panelsProps.animationState?.selectedAnimationId}
+                  playbackSpeed={panelsProps.animationState?.playbackConfig?.playbackSpeed || 1}
+                  onSelectAnimation={panelsProps.onAnimationSelect}
+                  onAnimationPlay={handleRealAnimationPlay}
+                  onAnimationPause={handleRealAnimationPause}
+                  onAnimationStop={handleRealAnimationStop}
+                  onAnimationDelete={panelsProps.onAnimationDelete}
+                  onProgressChange={handleRealProgressChange}
+                  onSpeedChange={handleRealSpeedChange}
+                  onCreateTurntableAnimation={handleCreateTurntableAnimation}
+                  onClearLogs={() => dispatch(clearLogs())}
+                />
+              </ResizablePanel>
+            )}
           </div>
 
-          {/* 右侧面板 */}
-          <div className="layout-right">
-            <RightSidebar
-              activeTab={rightSidebarTab}
-              onTabChange={handleRightSidebarTabChange}
-              visible={true}
-              width={320}
-              collapsible={true}
-              defaultCollapsed={false}
-              panelsProps={enhancedPanelsProps}
-            />
-          </div>
+          {!cleanMode && !previewMode && (
+            <div className="layout-right">
+              <RightSidebar
+                activeTab={rightSidebarTab}
+                onTabChange={setRightSidebarTab}
+                visible={true}
+                width={308}
+                collapsible={true}
+                defaultCollapsed={false}
+                panelsProps={enhancedPanelsProps}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 导入面板 */}
       <ImportPanel
         visible={importPanelVisible}
         onClose={() => setImportPanelVisible(false)}
         onImportSuccess={handleImportSuccess}
         onImportError={handleImportError}
       />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        items={commandItems}
+      />
+
+      {/* 添加 3D 热点标注弹窗 */}
+      <Modal
+        title="添加 3D 热点标注"
+        open={Boolean(pendingHotspotPoint)}
+        onCancel={() => setPendingHotspotPoint(null)}
+        onOk={handleConfirmHotspot}
+        okText="放置热点"
+        cancelText="取消"
+        width={400}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+              热点标题
+            </div>
+            <Input
+              value={hotspotTitleInput}
+              onChange={(e) => setHotspotTitleInput(e.target.value)}
+              onPressEnter={handleConfirmHotspot}
+              placeholder="例如：金属表面工艺细节"
+              autoFocus
+            />
+          </div>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+              说明文案（可选）
+            </div>
+            <Input.TextArea
+              rows={3}
+              value={hotspotDescInput}
+              onChange={(e) => setHotspotDescInput(e.target.value)}
+              placeholder="点击热点时将在 3D 视口弹出此说明，并同步导出到独立展示网页"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* 3D 立体文字倒角挤出弹窗 */}
+      <Modal
+        title="创建 3D 立体文字（支持中英文倒角挤出）"
+        open={textModalOpen}
+        onCancel={() => setTextModalOpen(false)}
+        onOk={handleCreate3DText}
+        okText="生成 3D 文字"
+        cancelText="取消"
+        width={440}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+              文字内容（支持中文、英文、数字及多行）
+            </div>
+            <Input.TextArea
+              rows={2}
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              placeholder="例如：Cerebro 3D 或 星辰设计"
+              autoFocus
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>字重</span>
+            <Segmented
+              size="small"
+              value={textWeight}
+              onChange={(v) => setTextWeight(v as 'bold' | 'normal')}
+              options={[
+                { label: '粗体展示', value: 'bold' },
+                { label: '常规体', value: 'normal' },
+              ]}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--studio-text-secondary)' }}>
+              <span>挤出厚度</span>
+              <span className="tabular-nums">{textDepth.toFixed(2)}</span>
+            </div>
+            <Slider min={0.08} max={1.0} step={0.04} value={textDepth} onChange={setTextDepth} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>启用边缘立体倒角 (Bevel)</span>
+            <Switch size="small" checked={textBevel} onChange={setTextBevel} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>初始表面色</span>
+            <ColorPicker value={textColor} showText onChange={(c) => setTextColor(c.toHexString())} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* SVG Logo 矢量挤出弹窗 */}
+      <Modal
+        title="SVG Logo 矢量倒角挤出"
+        open={svgModalOpen}
+        onCancel={() => setSvgModalOpen(false)}
+        onOk={handleCreateSVG}
+        okText="挤出为 3D 模型"
+        cancelText="取消"
+        width={520}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Upload
+              accept=".svg,image/svg+xml"
+              showUploadList={false}
+              beforeUpload={(file) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                  const content = String(ev.target?.result || '');
+                  setSvgMarkupInput(content);
+                  setSvgNameInput(file.name.replace(/\.svg$/i, ''));
+                };
+                reader.readAsText(file);
+                return false;
+              }}
+            >
+              <Button size="small" icon={<UploadOutlined />}>
+                上传本地 .svg 文件
+              </Button>
+            </Upload>
+            {BUILTIN_SVG_PRESETS.map((p) => (
+              <Button
+                key={p.id}
+                size="small"
+                onClick={() => {
+                  setSvgMarkupInput(p.svg);
+                  setSvgNameInput(p.name);
+                }}
+              >
+                {p.name}
+              </Button>
+            ))}
+          </div>
+
+          <Input
+            size="small"
+            value={svgNameInput}
+            onChange={(e) => setSvgNameInput(e.target.value)}
+            placeholder="模型名称"
+          />
+
+          <Input.TextArea
+            rows={5}
+            value={svgMarkupInput}
+            onChange={(e) => setSvgMarkupInput(e.target.value)}
+            placeholder="粘贴 <svg>...</svg> 矢量源码，或点击上方上传本地 .svg 文件"
+            style={{ fontFamily: 'monospace', fontSize: 11 }}
+          />
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--studio-text-secondary)' }}>
+              <span>挤出厚度</span>
+              <span className="tabular-nums">{svgDepth.toFixed(2)}</span>
+            </div>
+            <Slider min={0.05} max={1.0} step={0.05} value={svgDepth} onChange={setSvgDepth} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>边缘倒角 (Bevel)</span>
+            <Switch size="small" checked={svgBevel} onChange={setSvgBevel} />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>覆盖统一颜色（默认保留 SVG 原色）</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Switch size="small" checked={svgUseOverrideColor} onChange={setSvgUseOverrideColor} />
+              {svgUseOverrideColor && (
+                <ColorPicker
+                  size="small"
+                  value={svgOverrideColor}
+                  onChange={(c) => setSvgOverrideColor(c.toHexString())}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* React Three Fiber (.tsx) 代码导出预览弹窗 */}
+      <Modal
+        title="React Three Fiber (.tsx) 生产代码片段"
+        open={r3fModalOpen}
+        onCancel={() => setR3fModalOpen(false)}
+        width={680}
+        footer={[
+          <Button key="close" onClick={() => setR3fModalOpen(false)}>
+            关闭
+          </Button>,
+          <Button
+            key="copy"
+            icon={<CopyOutlined />}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(r3fCodeText);
+                message.success('已复制 React Three Fiber 代码到剪贴板');
+              } catch {
+                message.warning('剪贴板写入受限，请直接手动选中复制或下载 .tsx 文件');
+              }
+            }}
+          >
+            一键复制代码
+          </Button>,
+          <Button
+            key="download"
+            type="primary"
+            icon={<DownloadOutlined />}
+            onClick={() => {
+              const filename = downloadR3FCodeFile(r3fCodeText, projectTitle);
+              message.success(`已下载 ${filename}`);
+            }}
+          >
+            下载 .tsx 文件
+          </Button>,
+        ]}
+      >
+        <Input.TextArea
+          rows={18}
+          value={r3fCodeText}
+          readOnly
+          style={{
+            fontFamily: 'Consolas, Menlo, monospace',
+            fontSize: 12,
+            lineHeight: 1.5,
+            marginTop: 8,
+          }}
+        />
+      </Modal>
     </div>
   );
 };

@@ -8,7 +8,7 @@
 import { Object3D, Vector3, AnimationClip } from 'three';
 import { fixModelMaterials, placeObjectOnGrid } from '../utils/threeUtils';
 import type { SupportedFileType } from '../types';
-import type { AnimationItem, AnimationType } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type { AnimationItem, AnimationType } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 
 /**
  * 模型处理结果接口

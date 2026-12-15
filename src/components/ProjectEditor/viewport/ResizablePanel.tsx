@@ -18,6 +18,10 @@ const ResizablePanel: React.FC<ResizablePanelProps> = ({
   onHeightChange
 }) => {
   const [height, setHeight] = useState(initialHeight);
+
+  useEffect(() => {
+    setHeight(initialHeight);
+  }, [initialHeight]);
   const [isDragging, setIsDragging] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const startPosRef = useRef<number>(0);

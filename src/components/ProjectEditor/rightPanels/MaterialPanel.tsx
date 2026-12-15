@@ -36,7 +36,6 @@ import {
 } from './constants';
 import './styles/MaterialPanel.scss';
 import {
-  RButton,
   RSelect,
   RSwitch,
   RColorPicker,
@@ -58,8 +57,6 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
   onAppearanceChange,
   onTextureChange,
   onRenderChange,
-  onMaterialSelect,
-  onMaterialApply,
 }) => {
   const record = useRecord('材质');
 
@@ -98,11 +95,6 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
     },
     [onRenderChange]
   );
-
-  // 处理材质应用
-  const handleMaterialApply = useCallback(() => {
-    onMaterialApply?.();
-  }, [onMaterialApply]);
 
   // 渲染贴图控制项
   const renderTextureControl = (
@@ -153,35 +145,6 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
 
   return (
     <div className="material-panel">
-      {/* 材质选择头部 */}
-      <div className="material-header">
-        <RSelect
-          record={record}
-          field="materialSelect"
-          value={materialState.info.name}
-          onChange={value => onMaterialSelect?.(value)}
-          className="material-selector"
-          classNames={{
-            popup: {
-              root: "material-dropdown"
-            }
-          }}
-        >
-          <Option value="lambert5">lambert5</Option>
-          <Option value="material1">material1</Option>
-          <Option value="material2">material2</Option>
-        </RSelect>
-        <RButton
-          record={record}
-          desc="应用材质"
-          type="primary"
-          size="small"
-          onClick={handleMaterialApply}
-        >
-          应用
-        </RButton>
-      </div>
-
       <div className="material-panel__collapse">
         <Collapse
           items={[
@@ -458,6 +421,159 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
                         }
                       />
                     </div>
+                  </div>
+                </div>
+              ),
+            },
+            // 高级物理材质通道 (Clearcoat / Transmission & IOR / Sheen)
+            {
+              key: 'physical',
+              label: (
+                <div className="panel-header">
+                  <BgColorsOutlined className="panel-icon" />
+                  <span>物理材质通道 (清漆 / 折射 / 绒面)</span>
+                </div>
+              ),
+              children: (
+                <div className="appearance-section">
+                  <div className="slider-row">
+                    <Text className="slider-label">清漆 Clearcoat</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="clearcoat"
+                        value={materialState.appearance.clearcoat ?? 0}
+                        onChange={(value) => handleAppearanceChange('clearcoat', value)}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.clearcoat ?? 0).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">清漆粗糙度</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="clearcoatRoughness"
+                        value={materialState.appearance.clearcoatRoughness ?? 0.1}
+                        onChange={(value) => handleAppearanceChange('clearcoatRoughness', value)}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.clearcoatRoughness ?? 0.1).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">真玻璃透射</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="transmission"
+                        value={materialState.appearance.transmission ?? 0}
+                        onChange={(value) => handleAppearanceChange('transmission', value)}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.transmission ?? 0).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">折射率 IOR</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="ior"
+                        value={materialState.appearance.ior ?? 1.5}
+                        onChange={(value) => handleAppearanceChange('ior', value)}
+                        min={1}
+                        max={2.33}
+                        step={0.01}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.ior ?? 1.5).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">介质厚度</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="thickness"
+                        value={materialState.appearance.thickness ?? 0.5}
+                        onChange={(value) => handleAppearanceChange('thickness', value)}
+                        min={0}
+                        max={5}
+                        step={0.1}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.thickness ?? 0.5).toFixed(1)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">织物绒面 Sheen</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="sheen"
+                        value={materialState.appearance.sheen ?? 0}
+                        onChange={(value) => handleAppearanceChange('sheen', value)}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.sheen ?? 0).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="slider-row">
+                    <Text className="slider-label">绒面粗糙度</Text>
+                    <div className="slider-control">
+                      <RSlider
+                        record={record}
+                        field="sheenRoughness"
+                        value={materialState.appearance.sheenRoughness ?? 0.5}
+                        onChange={(value) => handleAppearanceChange('sheenRoughness', value)}
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        className="slider"
+                      />
+                      <Text className="slider-value">
+                        {(materialState.appearance.sheenRoughness ?? 0.5).toFixed(2)}
+                      </Text>
+                    </div>
+                  </div>
+                  <div className="form-row">
+                    <Text className="form-label">绒面光泽色</Text>
+                    <RColorPicker
+                      record={record}
+                      field="sheenColor"
+                      value={materialState.appearance.sheenColor ?? '#ffffff'}
+                      onChange={(color) =>
+                        handleAppearanceChange('sheenColor', color.toHexString())
+                      }
+                      showText={(color) => color.toHexString()}
+                      className="color-picker"
+                    />
                   </div>
                 </div>
               ),

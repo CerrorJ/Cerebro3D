@@ -34,7 +34,8 @@ export interface SceneConfiguration {
   };
   // 环境设置
   environment: {
-    type: 'none' | 'equirect' | 'cube';
+    type: 'none' | 'equirect' | 'cube' | 'preset';
+    preset?: 'none' | 'studio-soft' | 'showroom-warm' | 'neon-studio' | 'daylight-sky';
     map?: string;
     intensity: number;
   };
@@ -44,6 +45,16 @@ export interface SceneConfiguration {
     axes: boolean;
     cameraHelper: boolean;
     lightHelper: boolean;
+  };
+  // 棚拍级地面增强（柔和接触阴影 + 镜面反射展台）
+  studioStage?: {
+    contactShadows: boolean;
+    shadowOpacity: number;
+    shadowBlur: number;
+    reflectiveFloor: boolean;
+    reflectorMirror: number;
+    reflectorRoughness: number;
+    reflectorColor: string;
   };
 }
 

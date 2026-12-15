@@ -19,7 +19,7 @@ import {
   TextureLoader,
   Texture
 } from 'three';
-import type { WeatherConfig } from '@/components/projectEditor/rightPanels/types/WeatherConfig.types';
+import type { WeatherConfig } from '@/components/ProjectEditor/rightPanels/types/WeatherConfig.types';
 
 export class WeatherManager {
   private scene: Scene;

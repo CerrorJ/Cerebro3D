@@ -4,7 +4,7 @@
  * @since 2025-08-29
  */
 
-import type { PostProcessingConfig } from '@/components/projectEditor/rightPanels/types/PostProcessing.types';
+import type { PostProcessingConfig } from '@/components/ProjectEditor/rightPanels/types/PostProcessing.types';
 
 export interface PostProcessingEffectsProps {
   /** 选中的对象数组，用于描边效果 */

@@ -1,4 +1,4 @@
-import { RightSidebarTabType } from '../../../components/projectEditor/rightPanels/types';
+import { RightSidebarTabType } from '@/components/ProjectEditor/rightPanels/types';
 
 /**
  * 右侧边栏状态管理Hook选项

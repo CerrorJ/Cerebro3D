@@ -22,6 +22,7 @@ export type RightSidebarTabType =
   | 'object'       // 对象
   | 'geometry'     // 几何
   | 'material'     // 材质
+  | 'interaction'  // 交互状态与独立光源
   | 'animation'    // 动画
   | 'script';      // 脚本
 

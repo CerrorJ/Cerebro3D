@@ -6,7 +6,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import type {
   HistoryActionType,
   HistoryTargetType,
-} from '@/components/projectEditor/rightPanels/types/HistoryPanel.types';
+} from '@/components/ProjectEditor/rightPanels/types/HistoryPanel.types';
 import type { AddHistoryParams } from '@/hooks/business/types/useHistoryRecorder.types';
 
 /**

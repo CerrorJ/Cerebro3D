@@ -6,8 +6,9 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import { Object3D } from 'three';
+import { useAppSelector } from '@/store';
 import { useClickPicker } from '@/hooks/three';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
 import type {
   SceneObjectsProps,
   SceneObjectProps,
@@ -22,13 +23,16 @@ const SceneObjects = ({
   onObjectPicked,
   onEmptySpacePicked,
   selectionState = 'all',
+  previewMode = false,
+  onPreviewClick,
+  onPreviewHover,
 }: SceneObjectsProps) => {
   // 根据选择状态确定拾取粒度
   const pickingGranularity = selectionState === 'all' ? 'object' : 'mesh';
 
   // 使用点击拾取Hook
   const { createObjectClickHandler } = useClickPicker(nodes, {
-    enabled: true,
+    enabled: !previewMode,
     granularity: pickingGranularity,
     debug: import.meta.env.DEV,
     onObjectPicked,
@@ -44,6 +48,9 @@ const SceneObjects = ({
           allNodes={nodes}
           onObjectPicked={onObjectPicked}
           createObjectClickHandler={createObjectClickHandler}
+          previewMode={previewMode}
+          onPreviewClick={onPreviewClick}
+          onPreviewHover={onPreviewHover}
         />
         {node.children?.map(renderNode)}
       </Fragment>
@@ -73,6 +80,9 @@ const SceneObject = ({
   scene3DService,
   allNodes,
   createObjectClickHandler,
+  previewMode = false,
+  onPreviewClick,
+  onPreviewHover,
 }: SceneObjectProps) => {
   const [importedObject, setImportedObject] = useState<Object3D | null>(null);
 
@@ -158,10 +168,15 @@ const SceneObject = ({
     }
   }, [node.objectId, node.position, node.rotation, node.scale, scene3DService]);
 
-  // 同步可见性状态到Three.js对象
+  const isolatedNodeId = useAppSelector((state) => state.scene.isolatedNodeId);
+
+  // 同步可见性状态到Three.js对象（同时支持孤立查看模式）
   useEffect(() => {
     if (importedObject && allNodes) {
-      const shouldBeVisible = isNodeVisible(node, allNodes);
+      const baseVisible = isNodeVisible(node, allNodes);
+      const shouldBeVisible = isolatedNodeId
+        ? baseVisible && node.id === isolatedNodeId
+        : baseVisible;
 
       // 如果是根节点（有objectId），控制整个对象的可见性
       if (node.objectId) {
@@ -206,26 +221,48 @@ const SceneObject = ({
         }
       }
     }
-  }, [importedObject, node, allNodes]);
+  }, [importedObject, node, allNodes, isolatedNodeId]);
 
   // 只有根节点（有objectId）才渲染primitive对象
   if (!node.objectId) {
     return null;
   }
 
-  // 处理内置对象（相机、光源）的可见性
-  if (node.type === 'camera' || node.type === 'light') {
+  // 处理内置相机节点（独立场景光源拥有 objectId，需要正常渲染进场景）
+  if (node.type === 'camera') {
     return null;
   }
 
-  // 简单渲染：只渲染原始模型，不添加额外的选择层
+  // 简单渲染：支持编辑态拾取与预览态无代码交互触发（点击 / 悬停）
   if (importedObject && createObjectClickHandler) {
     return (
       <primitive
         object={importedObject}
-        onClick={createObjectClickHandler(node.objectId)}
+        onClick={(e: any) => {
+          if (previewMode) {
+            e.stopPropagation();
+            onPreviewClick?.(node.objectId!);
+            return;
+          }
+          createObjectClickHandler(node.objectId!)(e);
+        }}
+        onPointerOver={
+          previewMode
+            ? (e: any) => {
+                e.stopPropagation();
+                onPreviewHover?.(node.objectId!, true);
+              }
+            : undefined
+        }
+        onPointerOut={
+          previewMode
+            ? (e: any) => {
+                e.stopPropagation();
+                onPreviewHover?.(node.objectId!, false);
+              }
+            : undefined
+        }
         onPointerMissed={undefined}
-        userData={{ objectId: node.objectId, nodeName: node.name }}
       />
     );
   }

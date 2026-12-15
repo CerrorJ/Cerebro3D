@@ -1,4 +1,4 @@
-import { CameraConfiguration } from "@/components/projectEditor/rightPanels/types/CameraConfig.types";
+import { CameraConfiguration } from "@/components/ProjectEditor/rightPanels/types/CameraConfig.types";
 
 export interface CameraState {
   config: CameraConfiguration;

@@ -36,6 +36,7 @@ export const TAB_TITLE_MAP: Record<RightSidebarTabType, string> = {
   object: '对象',
   geometry: '几何',
   material: '材质',
+  interaction: '交互',
   animation: '动画',
   script: '脚本'
 };
@@ -55,6 +56,7 @@ export const EMPTY_STATE_ICONS: Record<RightSidebarTabType, string> = {
   object: '📦',
   geometry: '🔧',
   material: '🎨',
+  interaction: '⚡',
   animation: '🚀',
   script: '⚙️'
 };
@@ -74,6 +76,7 @@ export const TAB_ICON_MAP: Record<RightSidebarTabType, () => React.ReactElement>
   object: () => React.createElement(AppstoreOutlined),
   geometry: () => React.createElement(RocketOutlined),
   material: () => React.createElement(FormatPainterOutlined),
+  interaction: () => React.createElement(ThunderboltOutlined),
   animation: () => React.createElement(FunctionOutlined),
   script: () => React.createElement(BuildOutlined)
 };

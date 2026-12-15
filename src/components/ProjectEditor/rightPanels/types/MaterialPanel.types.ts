@@ -86,6 +86,23 @@ export interface MaterialAppearance {
   alphaTest: number;
   // 是否可见
   visible: boolean;
+  // ---- 高级物理材质通道 (MeshPhysicalMaterial) ----
+  // 清漆强度（车漆/钢琴漆）
+  clearcoat?: number;
+  // 清漆粗糙度
+  clearcoatRoughness?: number;
+  // 透射率（真实玻璃折射）
+  transmission?: number;
+  // 折射率 IOR (1.0 空气, 1.33 水, 1.5 玻璃, 2.4 钻石)
+  ior?: number;
+  // 介质厚度（折射衰减）
+  thickness?: number;
+  // 绒面织物光泽强度
+  sheen?: number;
+  // 绒面粗糙度
+  sheenRoughness?: number;
+  // 绒面光泽颜色
+  sheenColor?: string;
 }
 
 /**

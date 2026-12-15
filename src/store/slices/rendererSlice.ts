@@ -12,8 +12,8 @@ import {
   FrameRateConfig,
   RendererShadowConfig,
   GlobalIlluminationConfig,
-} from '@/components/projectEditor/rightPanels/types/RendererConfig.types';
-import { DEFAULT_RENDERER_CONFIG } from '@/components/projectEditor/rightPanels/constants/RendererConfig.constants';
+} from '@/components/ProjectEditor/rightPanels/types/RendererConfig.types';
+import { DEFAULT_RENDERER_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/RendererConfig.constants';
 
 interface RendererState {
   config: RendererConfig;

@@ -140,10 +140,13 @@ export class Scene3DService {
       this.sceneObjects.delete(id);
       this.state.loadedObjectsCount = this.sceneObjects.size;
 
-      // 清理对象资源
-      if (object.parent) {
-        object.parent.remove(object);
-      }
+      // 在 React Three Fiber 架构下，由 <primitive> 卸载与 <TransformControls> 同步从场景图移除，
+      // 延迟兜底清理可避免在 React 提交前触发 TransformControls 场景图警告
+      requestAnimationFrame(() => {
+        if (!this.sceneObjects.has(id) && object.parent) {
+          object.parent.remove(object);
+        }
+      });
 
       return {
         success: true,

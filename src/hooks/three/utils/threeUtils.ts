@@ -6,7 +6,7 @@
  */
 
 import { Object3D, Mesh, Material, MeshStandardMaterial, WebGLRenderer, Box3, Vector3 } from 'three';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
 
 /**
  * 诊断模型的UV坐标和材质问题

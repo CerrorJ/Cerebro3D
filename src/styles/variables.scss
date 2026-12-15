@@ -1,8 +1,5 @@
 /**
- * 设计token变量 - 与Tailwind配置同步
- * 使用现代SCSS语法，避免弃用警告
- * @author Cerror
- * @since 2025-09-06
+ * 设计 Token 变量 - Neutral Dark Studio
  */
 
 @use 'sass:map';
@@ -10,39 +7,65 @@
 $primary-colors: (
   50: #eff6ff,
   100: #dbeafe,
-  500: #667eea,
-  600: #5a67d8,
-  700: #4c51bf,
-  900: #3c366b
+  400: #60a5fa,
+  500: #3b82f6,
+  600: #2563eb,
+  700: #1d4ed8,
+  900: #1e3a8a
 ) !default;
 
 $secondary-colors: (
-  500: #764ba2,
-  600: #6b46c1,
-  700: #553c9a
+  500: #475569,
+  600: #334155,
+  700: #1e293b
 ) !default;
 
 $gray-colors: (
-  50: #f9fafb,
-  100: #f3f4f6,
-  200: #e5e7eb,
-  500: #6b7280,
-  800: #1f2937,
-  900: #111827
+  50: #f4f5f7,
+  100: #e8eaef,
+  200: #c8cdd8,
+  400: #9aa2b1,
+  500: #687080,
+  700: #2b303a,
+  800: #1c1f25,
+  900: #16181c,
+  950: #0f1012
 ) !default;
 
-// 间距系统
+$studio-bg-app: #0f1012;
+$studio-bg-panel: #16181c;
+$studio-bg-surface: #1c1f25;
+$studio-bg-elevated: #23272f;
+$studio-bg-input: #121418;
+$studio-bg-hover: #2b303a;
+$studio-bg-active: #323845;
+
+$studio-border-subtle: rgba(255, 255, 255, 0.06);
+$studio-border: rgba(255, 255, 255, 0.1);
+$studio-border-strong: rgba(255, 255, 255, 0.16);
+
+$studio-text: #e8eaef;
+$studio-text-secondary: #9aa2b1;
+$studio-text-muted: #687080;
+
+$studio-accent: #3b82f6;
+$studio-accent-hover: #5294ff;
+$studio-accent-subtle: rgba(59, 130, 246, 0.15);
+
+$studio-axis-x: #ef4444;
+$studio-axis-y: #22c55e;
+$studio-axis-z: #3b82f6;
+
 $spacing: (
-  xs: 0.25rem,   // 4px
-  sm: 0.5rem,    // 8px  
-  md: 1rem,      // 16px
-  lg: 1.5rem,    // 24px
-  xl: 2rem,      // 32px
-  2xl: 3rem,     // 48px
-  3xl: 4rem,     // 64px
+  xs: 0.25rem,
+  sm: 0.5rem,
+  md: 1rem,
+  lg: 1.5rem,
+  xl: 2rem,
+  2xl: 3rem,
+  3xl: 4rem,
 ) !default;
 
-// 断点系统
 $breakpoints: (
   sm: 640px,
   md: 768px,
@@ -51,7 +74,6 @@ $breakpoints: (
   2xl: 1536px
 ) !default;
 
-// Z-index层级
 $z-indexes: (
   dropdown: 1000,
   sticky: 1020,
@@ -60,4 +82,4 @@ $z-indexes: (
   modal: 1050,
   popover: 1060,
   tooltip: 1070
-) !default; 
+) !default;

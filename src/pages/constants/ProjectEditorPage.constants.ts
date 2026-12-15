@@ -17,8 +17,8 @@ import {
   EyeOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import type { ToolbarAction } from '@/components/projectEditor/topToolbar/types/Toolbar.types';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types/SceneTree.types';
+import type { ToolbarAction } from '@/components/ProjectEditor/topToolbar/types/Toolbar.types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types/SceneTree.types';
 
 /**
  * 默认画布设置配置

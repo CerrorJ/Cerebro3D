@@ -51,6 +51,12 @@ const RendererSync: React.FC<RendererSyncProps> = memo(() => {
     enabled: rendererConfig.globalIllumination.enabled
   }), [rendererConfig.globalIllumination.enabled]);
 
+  // 启用本地剖切平面支持，保证 ClippingManager 生效
+  useEffect(() => {
+    if (!gl) return;
+    gl.localClippingEnabled = true;
+  }, [gl]);
+
   // 色调映射更新（独立处理）
   useEffect(() => {
     if (!gl) return;

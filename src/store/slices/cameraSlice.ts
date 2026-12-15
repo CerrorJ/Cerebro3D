@@ -11,12 +11,12 @@ import {
   PerspectiveCameraConfig,
   OrthographicCameraConfig,
   CameraTransform
-} from '@/components/projectEditor/rightPanels/types/CameraConfig.types';
+} from '@/components/ProjectEditor/rightPanels/types/CameraConfig.types';
 import { 
   DEFAULT_CAMERA_CONFIG,
   DEFAULT_CAMERA_TRANSFORM,
   CAMERA_PRESETS
-} from '@/components/projectEditor/rightPanels/constants/CameraConfig.constants';
+} from '@/components/ProjectEditor/rightPanels/constants/CameraConfig.constants';
 import type { CameraState } from '@/store/types/cameraSlice.types';
 
 

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AnimationClip, Object3D } from 'three';
 import { globalAnimationManager } from './services';
-import type { AnimationStatus } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type { AnimationStatus } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 
 /**
  * 动画控制Hook选项

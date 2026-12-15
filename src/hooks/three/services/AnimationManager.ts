@@ -6,7 +6,7 @@
  */
 
 import { AnimationMixer, AnimationAction, AnimationClip, Object3D, LoopRepeat, LoopOnce } from 'three';
-import type { AnimationStatus } from '@/components/projectEditor/rightPanels/types/AnimationPanel.types';
+import type { AnimationStatus } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 
 /**
  * 动画控制器接口

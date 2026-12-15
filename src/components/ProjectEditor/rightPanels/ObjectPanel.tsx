@@ -37,6 +37,7 @@ import type {
 import './styles/ObjectPanel.scss';
 import { useRecord } from '@/hooks/common/useRecord';
 import { RInput, RSelect, RButton } from '@/components/common/recordable';
+import { StudioNumberInput } from '@/components/common/StudioNumberInput';
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -253,96 +254,123 @@ const ObjectPanel: React.FC<ObjectPanelProps> = ({
                 <div className="transform-section">
                   {/* 位置 */}
                   <div className="vector-group">
-                    <Text className="vector-label">位置</Text>
+                    <div className="transform-reset-row">
+                      <Text className="vector-label">位置 (m)</Text>
+                      <button
+                        type="button"
+                        className="vector-reset-btn"
+                        onClick={() => onTransformChange?.({ position: { x: 0, y: 0, z: 0 } })}
+                      >
+                        归零
+                      </button>
+                    </div>
                     <div className="vector-inputs">
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="x"
                         value={objectState.transform.position.x}
-                        onChange={(value) => handleVectorChange('position', 'x', value || 0)}
-                        placeholder="X"
+                        onChange={(v) => handleVectorChange('position', 'x', v)}
                         step={0.1}
                         precision={2}
-                        className="vector-input"
+                        defaultValue={0}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="y"
                         value={objectState.transform.position.y}
-                        onChange={(value) => handleVectorChange('position', 'y', value || 0)}
-                        placeholder="Y"
+                        onChange={(v) => handleVectorChange('position', 'y', v)}
                         step={0.1}
                         precision={2}
-                        className="vector-input"
+                        defaultValue={0}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="z"
                         value={objectState.transform.position.z}
-                        onChange={(value) => handleVectorChange('position', 'z', value || 0)}
-                        placeholder="Z"
+                        onChange={(v) => handleVectorChange('position', 'z', v)}
                         step={0.1}
                         precision={2}
-                        className="vector-input"
+                        defaultValue={0}
                       />
                     </div>
                   </div>
 
                   {/* 旋转 */}
                   <div className="vector-group">
-                    <Text className="vector-label">旋转</Text>
+                    <div className="transform-reset-row">
+                      <Text className="vector-label">旋转 (°)</Text>
+                      <button
+                        type="button"
+                        className="vector-reset-btn"
+                        onClick={() => onTransformChange?.({ rotation: { x: 0, y: 0, z: 0 } })}
+                      >
+                        归零
+                      </button>
+                    </div>
                     <div className="vector-inputs">
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="x"
                         value={objectState.transform.rotation.x}
-                        onChange={(value) => handleVectorChange('rotation', 'x', value || 0)}
-                        placeholder="X"
+                        onChange={(v) => handleVectorChange('rotation', 'x', v)}
                         step={1}
                         precision={1}
-                        className="vector-input"
+                        defaultValue={0}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="y"
                         value={objectState.transform.rotation.y}
-                        onChange={(value) => handleVectorChange('rotation', 'y', value || 0)}
-                        placeholder="Y"
+                        onChange={(v) => handleVectorChange('rotation', 'y', v)}
                         step={1}
                         precision={1}
-                        className="vector-input"
+                        defaultValue={0}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="z"
                         value={objectState.transform.rotation.z}
-                        onChange={(value) => handleVectorChange('rotation', 'z', value || 0)}
-                        placeholder="Z"
+                        onChange={(v) => handleVectorChange('rotation', 'z', v)}
                         step={1}
                         precision={1}
-                        className="vector-input"
+                        defaultValue={0}
                       />
                     </div>
                   </div>
 
                   {/* 缩放 */}
                   <div className="vector-group">
-                    <Text className="vector-label">缩放</Text>
+                    <div className="transform-reset-row">
+                      <Text className="vector-label">缩放</Text>
+                      <button
+                        type="button"
+                        className="vector-reset-btn"
+                        onClick={() => onTransformChange?.({ scale: { x: 1, y: 1, z: 1 } })}
+                      >
+                        重置
+                      </button>
+                    </div>
                     <div className="vector-inputs">
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="x"
                         value={objectState.transform.scale.x}
-                        onChange={(value) => handleVectorChange('scale', 'x', value || 1)}
-                        placeholder="X"
-                        step={0.1}
+                        onChange={(v) => handleVectorChange('scale', 'x', v)}
+                        step={0.05}
                         precision={2}
                         min={0.01}
-                        className="vector-input"
+                        defaultValue={1}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="y"
                         value={objectState.transform.scale.y}
-                        onChange={(value) => handleVectorChange('scale', 'y', value || 1)}
-                        placeholder="Y"
-                        step={0.1}
+                        onChange={(v) => handleVectorChange('scale', 'y', v)}
+                        step={0.05}
                         precision={2}
                         min={0.01}
-                        className="vector-input"
+                        defaultValue={1}
                       />
-                      <InputNumber
+                      <StudioNumberInput
+                        axis="z"
                         value={objectState.transform.scale.z}
-                        onChange={(value) => handleVectorChange('scale', 'z', value || 1)}
-                        placeholder="Z"
-                        step={0.1}
+                        onChange={(v) => handleVectorChange('scale', 'z', v)}
+                        step={0.05}
                         precision={2}
                         min={0.01}
-                        className="vector-input"
+                        defaultValue={1}
                       />
                     </div>
                   </div>

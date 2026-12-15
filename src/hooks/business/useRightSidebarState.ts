@@ -3,7 +3,7 @@ import type {
   UseRightSidebarStateOptions,
   UseRightSidebarStateResult
 } from './types/useRightSidebarState.types';
-import type { RightSidebarTabType } from '@/components/projectEditor/rightPanels/types';
+import type { RightSidebarTabType } from '@/components/ProjectEditor/rightPanels/types';
 
 // 右侧边栏状态管理Hook
 // 封装 RightSidebar 的折叠/标签页状态及基本回调

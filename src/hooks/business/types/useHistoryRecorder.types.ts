@@ -9,8 +9,8 @@ import type {
   HistoryActionType,
   HistoryTargetType,
   HistoryFilter,
-} from '@/components/projectEditor/rightPanels/types/HistoryPanel.types';
-import type { LogEntry } from '@/components/projectEditor/bottomPanels/types/BottomPanel.types';
+} from '@/components/ProjectEditor/rightPanels/types/HistoryPanel.types';
+import type { LogEntry } from '@/components/ProjectEditor/bottomPanels/types/BottomPanel.types';
 import type { HistorySliceState } from '@/store/types/historySlice.types';
 
 /**

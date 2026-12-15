@@ -26,7 +26,7 @@ import {
   GeometryAttributes,
   MorphSettings,
   GeometryOperations,
-} from '@/components/projectEditor/rightPanels/types';
+} from '@/components/ProjectEditor/rightPanels/types';
 import type { HistorySliceState } from '@/store/types/historySlice.types';
 import type { Scene3DServiceInterface } from '@/hooks/three/types/useScene3D.types';
 

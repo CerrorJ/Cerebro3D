@@ -11,7 +11,7 @@ import type {
   UseClickPickerResult,
   PickedObject,
 } from './types/useClickPicker.types';
-import type { SceneNode } from '@/components/projectEditor/sceneTree/types';
+import type { SceneNode } from '@/components/ProjectEditor/sceneTree/types';
 import { devLog } from '@/utils/devLog';
 
 /**
@@ -81,6 +81,7 @@ export const useClickPicker = (
         const intersectionPoint = event.point; // 3D交点
         const faceIndex = event.faceIndex; // 三角面索引
         const instanceId = event.instanceId; // 实例ID（如果是InstancedMesh）
+        const shiftKey = Boolean(event.shiftKey || event.nativeEvent?.shiftKey);
 
         // 根据拾取粒度决定主要拾取对象
         let primaryObject: any;
@@ -115,6 +116,8 @@ export const useClickPicker = (
             : { x: 0, y: 0 },
           intersection: {
             ...event,
+            point: intersectionPoint,
+            shiftKey,
             // 添加更多调试信息
             meshName: hitMesh?.name || 'unnamed',
             meshType: hitMesh?.type || 'unknown',
