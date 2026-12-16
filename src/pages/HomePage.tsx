@@ -56,6 +56,7 @@ import { exportSceneToJSON } from '@/services/sceneExporter';
 import { TemplatePreviewArt } from '@/components/homePage/TemplatePreviewArt';
 import {
   renderTemplateThumbnails,
+  renderGlbTemplateThumbnailsAsync,
   renderThumbnailsForTab,
 } from '@/services/assetThumbnailRenderer';
 import './styles/HomePage.scss';
@@ -64,6 +65,7 @@ type NavTab = 'projects' | 'templates' | 'assets' | 'settings';
 type ViewMode = 'grid' | 'list';
 type TemplateFilter =
   | '全部'
+  | '场景大模型'
   | '官方精选'
   | '社区热门'
   | '产品展示'
@@ -73,6 +75,7 @@ type TemplateFilter =
 
 const TEMPLATE_FILTERS: TemplateFilter[] = [
   '全部',
+  '场景大模型',
   '官方精选',
   '社区热门',
   '产品展示',
@@ -85,6 +88,7 @@ function mapTemplateCategory(
   cat: (typeof STUDIO_TEMPLATES)[number]['category']
 ): StudioProject['category'] {
   if (cat === '产品展示' || cat === '材质实验' || cat === '空间构筑') return cat;
+  if (cat === '场景大模型') return '模型审阅';
   if (cat === '空间与创意') return '空间构筑';
   if (cat === '赛博与氛围') return '产品展示';
   return '自定义';
@@ -147,13 +151,24 @@ const HomePage: React.FC = () => {
   const [templateThumbs, setTemplateThumbs] = useState<Record<string, string>>({});
   const [assetThumbs, setAssetThumbs] = useState<Record<string, string>>({});
 
-  // 离屏生成所有官方与社区案例的真实 3D WebGL 16:9 封面图（批次渲染后自动销毁上下文）
+  // 离屏生成所有官方、社区与 GLB 场景大模型的真实 3D WebGL 16:9 封面图
   useEffect(() => {
+    let active = true;
     const raf = requestAnimationFrame(() => {
       const rendered = renderTemplateThumbnails();
-      setTemplateThumbs(rendered);
+      if (active) setTemplateThumbs((prev) => ({ ...prev, ...rendered }));
+
+      // 异步逐个渲染 GLB 大模型封面（微缩东京 / 法拉利 / 战损头盔 / 动画机器人）
+      renderGlbTemplateThumbnailsAsync((id, url) => {
+        if (active) {
+          setTemplateThumbs((prev) => ({ ...prev, [id]: url }));
+        }
+      });
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      active = false;
+      cancelAnimationFrame(raf);
+    };
   }, []);
 
   // 切到预设资产库时，同步生成真实 3D 资产与物理材质球缩略图
@@ -187,13 +202,13 @@ const HomePage: React.FC = () => {
     });
   }, [templateFilter, searchQuery]);
 
-  // 首页“快速开始”精选 4 套高视觉代表案例（社区 + 官方）
+  // 首页“快速开始”精选 4 套高视觉代表案例（含官方 GLB 大场景 + 社区热门）
   const quickShowcaseTemplates = useMemo(() => {
     const featuredIds: TemplateId[] = [
+      'littlest-tokyo-world',
+      'ferrari-gt-showroom',
+      'scifi-damaged-helmet',
       'cyber-neon-shrine',
-      'luxury-perfume-stage',
-      'isometric-desk-studio',
-      'concept-car-showroom',
     ];
     return featuredIds
       .map((id) => STUDIO_TEMPLATES.find((t) => t.id === id))
@@ -242,7 +257,7 @@ const HomePage: React.FC = () => {
       description: tpl.description,
       category: mapTemplateCategory(tpl.category),
       templateId,
-      objectCount: tpl.objects.length + (presetAsset ? 1 : 0),
+      objectCount: tpl.objects.length + (tpl.externalModels?.length || 0) + (presetAsset ? 1 : 0),
     });
     setProjects(loadProjects());
     openProject(created, presetAsset ? { initialAsset: presetAsset } : undefined);
@@ -255,7 +270,7 @@ const HomePage: React.FC = () => {
       description: newDescription.trim() || tpl.description,
       category: newCategory,
       templateId: newTemplateId,
-      objectCount: tpl.objects.length,
+      objectCount: tpl.objects.length + (tpl.externalModels?.length || 0),
     });
     setProjects(loadProjects());
     setCreateModalOpen(false);
@@ -796,7 +811,9 @@ const HomePage: React.FC = () => {
                             {tpl.author}
                           </span>
                           <span className="template-objects tabular-nums">
-                            {tpl.objects.length} 对象 · {tpl.remixes.toLocaleString()} 次复刻
+                            {tpl.externalModels && tpl.externalModels.length > 0
+                              ? `GLB 大模型 · ${tpl.remixes.toLocaleString()} 次复刻`
+                              : `${tpl.objects.length} 对象 · ${tpl.remixes.toLocaleString()} 次复刻`}
                           </span>
                         </div>
                         <h3>{tpl.name}</h3>

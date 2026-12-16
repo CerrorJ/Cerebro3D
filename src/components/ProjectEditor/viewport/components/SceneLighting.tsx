@@ -73,15 +73,15 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
             lightingConfig.directional.shadowMapSize,
             lightingConfig.directional.shadowMapSize,
           ]}
-          shadow-bias={-0.00035}
-          shadow-normalBias={0.025}
-          shadow-radius={3}
+          shadow-bias={-0.00025}
+          shadow-normalBias={0.035}
+          shadow-radius={2.5}
           shadow-camera-near={0.5}
-          shadow-camera-far={45}
-          shadow-camera-left={-12}
-          shadow-camera-right={12}
-          shadow-camera-top={12}
-          shadow-camera-bottom={-12}
+          shadow-camera-far={60}
+          shadow-camera-left={-16}
+          shadow-camera-right={16}
+          shadow-camera-top={16}
+          shadow-camera-bottom={-16}
         />
         {showLightHelper && (
           <group name="__light_helper_directional">

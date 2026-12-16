@@ -118,6 +118,7 @@ import {
 } from '@/services/primitiveFactory';
 import { HDRI_PRESETS, type HdriPresetId } from '@/services/hdriPresets';
 import { getTemplateById, type TemplateId } from '@/services/sceneTemplates';
+import { loadTemplateGlbModel } from '@/services/glbShowcaseLoader';
 import {
   getProjectById,
   upsertProject,
@@ -557,6 +558,23 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             }
           }
 
+          if (!obj && item.userData?.externalModelUrl) {
+            try {
+              const loaded = await loadTemplateGlbModel({
+                id: item.id,
+                name: item.name,
+                url: item.userData.externalModelUrl,
+                targetSize: item.userData.externalModelTargetSize || 5,
+                position: item.position,
+                rotation: item.rotation,
+              });
+              obj = loaded.object;
+              obj.scale.set(item.scale.x, item.scale.y, item.scale.z);
+            } catch (err) {
+              console.warn(`重新加载内置大模型 ${item.name} 失败:`, err);
+            }
+          }
+
           if (!obj) {
             const kind = item.builtinKind || 'box';
             obj = createBuiltinObject(kind, {
@@ -697,6 +715,56 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             autoSelect: false,
           });
         });
+
+        // 异步加载模板自带的高精度 GLB 场景大模型（本地 /models/*.glb + Draco 解码）
+        if (template.externalModels && template.externalModels.length > 0) {
+          const hideLoading = message.loading(`正在载入高精度 3D 大模型「${template.name}」...`, 0);
+          try {
+            for (const extSpec of template.externalModels) {
+              const { object: loadedObj, animations: clips } = await loadTemplateGlbModel(extSpec);
+              if (initializedProjectRef.current !== activeProjectId) {
+                hideLoading();
+                return;
+              }
+              insertObjectIntoScene(extSpec.id, loadedObj, extSpec.name, {
+                recordUndo: false,
+                autoSelect: false,
+              });
+
+              if (clips.length > 0) {
+                const now = new Date();
+                const animItems: AnimationItem[] = clips.map((clip, idx) => ({
+                  id: `${extSpec.id}_clip_${idx}`,
+                  name: clip.name || `动画剪辑 ${idx + 1}`,
+                  type: 'custom',
+                  targetId: extSpec.id,
+                  targetName: extSpec.name,
+                  status: 'stopped',
+                  duration: Math.max(100, Math.round(clip.duration * 1000)),
+                  progress: 0,
+                  easing: 'linear',
+                  loop: true,
+                  delay: 0,
+                  enabled: true,
+                  createdAt: now,
+                  updatedAt: now,
+                }));
+                animationControl.registerAnimatedObject(extSpec.id, loadedObj, clips, animItems);
+                panelsProps.onAddAnimations?.(animItems);
+
+                if (extSpec.autoPlayAnimation && animItems[0]) {
+                  animationControl.playAnimation(animItems[0].id, true);
+                  panelsProps.onAnimationPlay?.(animItems[0].id, true);
+                }
+              }
+            }
+          } catch (err) {
+            console.error('加载模板大模型失败:', err);
+            message.error('大模型加载失败，请刷新重试');
+          } finally {
+            hideLoading();
+          }
+        }
 
         if (routeState?.initialAsset) {
           const obj = createBuiltinObject(routeState.initialAsset);

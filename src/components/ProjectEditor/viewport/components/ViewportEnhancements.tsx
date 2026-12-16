@@ -214,39 +214,44 @@ export const StudioStageFloor: React.FC<{
   reflectorRoughness,
   reflectorColor,
 }) => {
+  // 关键防冲突：开启镜面反射展台时禁用 ContactShadows，避免接触阴影采样镜面网格造成全地面发黑/双重方框伪影
+  const showContactShadows = contactShadows && !reflectiveFloor;
+  const calibratedStrength = 0.35 + Math.max(0, Math.min(1, reflectorMirror)) * 0.65;
+  const calibratedRoughness = Math.max(0.18, Math.min(0.95, reflectorRoughness));
+
   return (
     <group name="__studio_stage">
-      {contactShadows && (
+      {showContactShadows && (
         <ContactShadows
-          position={[0, 0.008, 0]}
-          opacity={shadowOpacity}
-          scale={22}
-          blur={shadowBlur}
-          far={8}
+          position={[0, 0.003, 0]}
+          opacity={Math.min(0.42, shadowOpacity)}
+          scale={20}
+          blur={Math.max(1.8, shadowBlur)}
+          far={4.5}
           resolution={512}
-          color="#000000"
+          color="#05070b"
         />
       )}
       {reflectiveFloor && (
         <mesh
           name="__studio_stage_reflector"
           rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0.004, 0]}
+          position={[0, -0.002, 0]}
           receiveShadow
         >
-          <planeGeometry args={[48, 48]} />
+          <planeGeometry args={[56, 56]} />
           <MeshReflectorMaterial
-            blur={[300, 100]}
+            blur={[220, 70]}
             resolution={512}
-            mixBlur={0.9}
-            mixStrength={Math.max(0.2, reflectorMirror * 2.2)}
-            roughness={reflectorRoughness}
-            depthScale={0.8}
-            minDepthThreshold={0.4}
-            maxDepthThreshold={1.4}
+            mixBlur={0.78}
+            mixStrength={calibratedStrength}
+            roughness={calibratedRoughness}
+            depthScale={0.35}
+            minDepthThreshold={0.45}
+            maxDepthThreshold={1.35}
             color={reflectorColor}
-            metalness={0.35}
-            mirror={reflectorMirror}
+            metalness={0.22}
+            mirror={Math.min(0.85, reflectorMirror)}
           />
         </mesh>
       )}

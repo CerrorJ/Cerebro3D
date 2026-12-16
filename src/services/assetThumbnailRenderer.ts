@@ -20,6 +20,7 @@ import {
 } from './textSvgExtruder';
 import { SCENE_LIGHT_ASSETS, type SceneLightKind } from './interactionEngine';
 import { STUDIO_TEMPLATES, type StudioTemplate, type TemplateId } from './sceneTemplates';
+import { loadTemplateGlbModel } from './glbShowcaseLoader';
 
 const THUMB_W = 160;
 const THUMB_H = 120;
@@ -373,8 +374,100 @@ export function getCachedTemplateThumbnail(templateId: TemplateId): string | und
   return templateThumbCache.get(templateId);
 }
 
+function setupTemplateCoverScene(
+  tpl: StudioTemplate,
+  envTexture: THREE.Texture
+): { scene: THREE.Scene; created: THREE.Object3D[] } {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(tpl.backgroundColor || '#151820');
+  scene.environment = envTexture;
+
+  if (tpl.weatherOverrides?.fog?.enabled) {
+    scene.fog = new THREE.FogExp2(
+      tpl.weatherOverrides.fog.color || tpl.backgroundColor,
+      (tpl.weatherOverrides.fog.density || 0.036) * 0.85
+    );
+  }
+
+  const lo = tpl.lightingOverrides;
+  const amb = new THREE.AmbientLight(
+    lo?.ambient?.color || '#d8e4f5',
+    (lo?.ambient?.intensity ?? 0.28) * 1.1
+  );
+  scene.add(amb);
+
+  const hemi = new THREE.HemisphereLight(
+    lo?.hemisphere?.skyColor || '#bfd4f2',
+    lo?.hemisphere?.groundColor || '#1e222b',
+    lo?.hemisphere?.intensity ?? 0.58
+  );
+  scene.add(hemi);
+
+  const dir = new THREE.DirectionalLight(
+    lo?.directional?.color || '#fff6e8',
+    lo?.directional?.intensity ?? 2.8
+  );
+  const dp = lo?.directional?.position || { x: 6, y: 9.5, z: 7 };
+  dir.position.set(dp.x, dp.y, dp.z);
+  dir.castShadow = true;
+  dir.shadow.mapSize.set(1024, 1024);
+  dir.shadow.bias = -0.0003;
+  dir.shadow.normalBias = 0.03;
+  dir.shadow.camera.near = 0.5;
+  dir.shadow.camera.far = 48;
+  dir.shadow.camera.left = -12;
+  dir.shadow.camera.right = 12;
+  dir.shadow.camera.top = 12;
+  dir.shadow.camera.bottom = -12;
+  scene.add(dir);
+
+  if (lo?.point?.enabled) {
+    const pt = new THREE.PointLight(
+      lo.point.color || '#7dd3fc',
+      lo.point.intensity ?? 22,
+      lo.point.distance ?? 24
+    );
+    pt.position.set(lo.point.position.x, lo.point.position.y, lo.point.position.z);
+    scene.add(pt);
+  }
+
+  if (lo?.spot?.enabled) {
+    const sp = new THREE.SpotLight(
+      lo.spot.color || '#f472b6',
+      lo.spot.intensity ?? 28,
+      lo.spot.distance ?? 24,
+      lo.spot.angle ?? 0.6,
+      lo.spot.penumbra ?? 0.65
+    );
+    sp.position.set(lo.spot.position.x, lo.spot.position.y, lo.spot.position.z);
+    const tgt = lo.spot.target || tpl.cameraTarget;
+    sp.target.position.set(tgt.x, tgt.y, tgt.z);
+    scene.add(sp, sp.target);
+  }
+
+  const created: THREE.Object3D[] = [];
+  const hasPlane = tpl.objects.some((o) => o.kind === 'plane');
+  if (tpl.stageOverrides?.reflectiveFloor && !hasPlane) {
+    const stageFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 36),
+      new THREE.MeshStandardMaterial({
+        color: tpl.stageOverrides.reflectorColor || '#131620',
+        metalness: 0.36,
+        roughness: Math.max(0.24, tpl.stageOverrides.reflectorRoughness ?? 0.28),
+      })
+    );
+    stageFloor.rotation.x = -Math.PI / 2;
+    stageFloor.position.y = -0.002;
+    stageFloor.receiveShadow = true;
+    scene.add(stageFloor);
+    created.push(stageFloor);
+  }
+
+  return { scene, created };
+}
+
 /**
- * 批量离屏渲染官方与社区 3D 案例模板的 16:9 真实 WebGL 封面图（渲染完立即销毁上下文）
+ * 批量离屏渲染程序化 3D 案例模板的 16:9 真实 WebGL 封面图（跳过外部 GLB 模板，渲染完立即销毁上下文）
  */
 export function renderTemplateThumbnails(
   templateIds?: TemplateId[]
@@ -385,7 +478,9 @@ export function renderTemplateThumbnails(
         .filter((t): t is StudioTemplate => Boolean(t))
     : STUDIO_TEMPLATES;
 
-  const missing = targets.filter((t) => !templateThumbCache.has(t.id));
+  const missing = targets.filter(
+    (t) => !templateThumbCache.has(t.id) && !(t.externalModels && t.externalModels.length > 0)
+  );
   if (missing.length > 0) {
     let renderer: THREE.WebGLRenderer | null = null;
     let pmrem: THREE.PMREMGenerator | null = null;
@@ -400,7 +495,7 @@ export function renderTemplateThumbnails(
       renderer.setSize(TEMPLATE_W, TEMPLATE_H, false);
       renderer.setPixelRatio(1);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.1;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -410,89 +505,12 @@ export function renderTemplateThumbnails(
       envRT = pmrem.fromScene(envScene, 0.04);
       disposeObjectTree(envScene);
 
-      const camera = new THREE.PerspectiveCamera(42, TEMPLATE_W / TEMPLATE_H, 0.1, 120);
+      const camera = new THREE.PerspectiveCamera(42, TEMPLATE_W / TEMPLATE_H, 0.1, 140);
 
       for (const tpl of missing) {
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(tpl.backgroundColor || '#151820');
-        scene.environment = envRT.texture;
-
-        if (tpl.weatherOverrides?.fog?.enabled) {
-          scene.fog = new THREE.FogExp2(
-            tpl.weatherOverrides.fog.color || tpl.backgroundColor,
-            (tpl.weatherOverrides.fog.density || 0.04) * 0.85
-          );
-        }
-
-        // 还原模板自身灯光配置
-        const lo = tpl.lightingOverrides;
-        const amb = new THREE.AmbientLight(
-          lo?.ambient?.color || '#d8e4f5',
-          (lo?.ambient?.intensity ?? 0.28) * 1.15
-        );
-        scene.add(amb);
-
-        const hemi = new THREE.HemisphereLight(
-          lo?.hemisphere?.skyColor || '#bfd4f2',
-          lo?.hemisphere?.groundColor || '#1e222b',
-          lo?.hemisphere?.intensity ?? 0.58
-        );
-        scene.add(hemi);
-
-        const dir = new THREE.DirectionalLight(
-          lo?.directional?.color || '#fff6e8',
-          lo?.directional?.intensity ?? 2.8
-        );
-        const dp = lo?.directional?.position || { x: 6, y: 9.5, z: 7 };
-        dir.position.set(dp.x, dp.y, dp.z);
-        dir.castShadow = true;
-        dir.shadow.mapSize.set(1024, 1024);
-        dir.shadow.bias = -0.0005;
-        scene.add(dir);
-
-        if (lo?.point?.enabled) {
-          const pt = new THREE.PointLight(
-            lo.point.color || '#7dd3fc',
-            lo.point.intensity ?? 34,
-            lo.point.distance ?? 26
-          );
-          pt.position.set(lo.point.position.x, lo.point.position.y, lo.point.position.z);
-          scene.add(pt);
-        }
-
-        if (lo?.spot?.enabled) {
-          const sp = new THREE.SpotLight(
-            lo.spot.color || '#f472b6',
-            lo.spot.intensity ?? 60,
-            lo.spot.distance ?? 26,
-            lo.spot.angle ?? 0.65,
-            lo.spot.penumbra ?? 0.6
-          );
-          sp.position.set(lo.spot.position.x, lo.spot.position.y, lo.spot.position.z);
-          scene.add(sp);
-        }
-
-        const created: THREE.Object3D[] = [];
-
-        // 若模板启用镜面地面且无自带地面，则铺设柔和暗调光泽底面
-        const hasPlane = tpl.objects.some((o) => o.kind === 'plane');
-        if (tpl.stageOverrides?.reflectiveFloor && !hasPlane) {
-          const stageFloor = new THREE.Mesh(
-            new THREE.PlaneGeometry(32, 32),
-            new THREE.MeshStandardMaterial({
-              color: tpl.stageOverrides.reflectorColor || '#131620',
-              metalness: 0.48,
-              roughness: tpl.stageOverrides.reflectorRoughness ?? 0.24,
-            })
-          );
-          stageFloor.rotation.x = -Math.PI / 2;
-          stageFloor.receiveShadow = true;
-          scene.add(stageFloor);
-          created.push(stageFloor);
-        }
+        const { scene, created } = setupTemplateCoverScene(tpl, envRT.texture);
 
         if (tpl.objects.length === 0) {
-          // 空白场景：优雅 3D 透视参考网格 + XYZ 原点坐标轴
           const grid = new THREE.GridHelper(12, 16, 0x3b82f6, 0x2a3140);
           const axes = new THREE.AxesHelper(2.2);
           axes.position.y = 0.02;
@@ -533,4 +551,92 @@ export function renderTemplateThumbnails(
     if (val) out[t.id] = val;
   });
   return out;
+}
+
+let glbCoverRenderingInFlight = false;
+
+/**
+ * 异步离屏渲染 GLB 场景大模型模板的 16:9 真实 3D 封面图（逐个回调更新 UI，渲染完立即释放上下文与显存）
+ */
+export async function renderGlbTemplateThumbnailsAsync(
+  onEachRendered: (templateId: TemplateId, dataUrl: string) => void
+): Promise<void> {
+  const glbTemplates = STUDIO_TEMPLATES.filter(
+    (t) => t.externalModels && t.externalModels.length > 0
+  );
+
+  // 先立刻返回已缓存的 GLB 封面
+  for (const tpl of glbTemplates) {
+    const cached = templateThumbCache.get(tpl.id);
+    if (cached) onEachRendered(tpl.id, cached);
+  }
+
+  const missing = glbTemplates.filter((t) => !templateThumbCache.has(t.id));
+  if (missing.length === 0 || glbCoverRenderingInFlight) return;
+  glbCoverRenderingInFlight = true;
+
+  let renderer: THREE.WebGLRenderer | null = null;
+  let pmrem: THREE.PMREMGenerator | null = null;
+  let envRT: THREE.WebGLRenderTarget | null = null;
+
+  try {
+    renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+    });
+    renderer.setSize(TEMPLATE_W, TEMPLATE_H, false);
+    renderer.setPixelRatio(1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = createStudioEnvScene();
+    envRT = pmrem.fromScene(envScene, 0.04);
+    disposeObjectTree(envScene);
+
+    const camera = new THREE.PerspectiveCamera(42, TEMPLATE_W / TEMPLATE_H, 0.1, 140);
+
+    for (const tpl of missing) {
+      const { scene, created } = setupTemplateCoverScene(tpl, envRT.texture);
+
+      for (const spec of tpl.objects) {
+        const obj = createBuiltinObject(spec.kind, spec.options);
+        scene.add(obj);
+        created.push(obj);
+      }
+
+      try {
+        for (const ext of tpl.externalModels || []) {
+          const { object } = await loadTemplateGlbModel(ext);
+          scene.add(object);
+          created.push(object);
+        }
+
+        camera.position.set(tpl.cameraPosition.x, tpl.cameraPosition.y, tpl.cameraPosition.z);
+        camera.lookAt(tpl.cameraTarget.x, tpl.cameraTarget.y, tpl.cameraTarget.z);
+        camera.updateProjectionMatrix();
+
+        renderer.render(scene, camera);
+        const dataUrl = renderer.domElement.toDataURL('image/png');
+        templateThumbCache.set(tpl.id, dataUrl);
+        onEachRendered(tpl.id, dataUrl);
+      } catch (err) {
+        console.warn(`渲染 GLB 模板封面失败 (${tpl.id}):`, err);
+      } finally {
+        created.forEach((o) => disposeObjectTree(o));
+      }
+    }
+  } finally {
+    envRT?.dispose();
+    pmrem?.dispose();
+    if (renderer) {
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+    glbCoverRenderingInFlight = false;
+  }
 }
