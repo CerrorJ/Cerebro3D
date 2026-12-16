@@ -1,28 +1,18 @@
 /**
- * 灯光配置面板组件
- * 支持环境光、平行光、半球光、点光源、聚光灯的配置
- * @author Cerror
- * @since 2025-06-26
+ * 专业灯光配置面板（LightingConfigPanel）
+ * 重构：新增 5 套影视/商业棚拍一键灯光预设 + 物理光照量纲校准（点光 0~150 / 聚光 0~200 / 平行光 0~8）
  */
 
-import React, { useCallback, memo } from 'react';
-import { Typography, Collapse } from 'antd';
-import type { Color } from 'antd/es/color-picker';
-import { 
-  DownOutlined, 
-  BulbOutlined,
+import React from 'react';
+import { Collapse, Switch, Slider, ColorPicker, InputNumber, Select, Button } from 'antd';
+import {
   SunOutlined,
+  BulbOutlined,
   GlobalOutlined,
-  EnvironmentOutlined,
-  HighlightOutlined
+  ThunderboltOutlined,
+  AimOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
-import './styles/LightingConfigPanel.scss';
-import type { 
-  LightingConfig,
-  Vector3
-} from './types/LightingConfig.types';
-import { useRecord } from '@/hooks/common/useRecord';
-import { RInputNumber, RSwitch, RColorPicker } from '@/components/common/recordable';
 import { useAppDispatch, useAppSelector } from '@/store';
 import {
   setAmbientLight,
@@ -34,174 +24,88 @@ import {
   setSpotLight,
   setSpotLightPosition,
   setSpotLightTarget,
+  applyPreset,
+  resetToDefaults,
 } from '@/store/slices/lightingSlice';
+import { STUDIO_LIGHTING_PRESETS } from './constants/LightingConfig.constants';
+import './styles/LightingConfigPanel.scss';
 
-const { Text } = Typography;
-
-/**
- * 灯光配置面板组件
- */
-const LightingConfigPanel: React.FC = memo(() => {
+const LightingConfigPanel: React.FC = () => {
   const dispatch = useAppDispatch();
-  const lightingConfig = useAppSelector(state => state.lighting.config);
-  
-  /* 记录器 */
-  const record = useRecord('Lighting');
+  const lightingConfig = useAppSelector((state) => state.lighting.config);
+  const activePreset = useAppSelector((state) => state.lighting.activePreset);
 
-  /**
-   * 处理环境光配置变化
-   */
-  const handleAmbientChange = useCallback((field: string, value: any) => {
-    dispatch(setAmbientLight({ [field]: value }));
-  }, [dispatch]);
+  const renderVec3 = (
+    label: string,
+    vec: { x: number; y: number; z: number },
+    onChange: (axis: 'x' | 'y' | 'z', val: number) => void
+  ) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>{label}</span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
+        {(['x', 'y', 'z'] as const).map((axis) => (
+          <div key={axis} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 600,
+                color: axis === 'x' ? '#ef4444' : axis === 'y' ? '#22c55e' : '#3b82f6',
+              }}
+            >
+              {axis.toUpperCase()}
+            </span>
+            <InputNumber
+              size="small"
+              step={0.5}
+              value={vec[axis]}
+              onChange={(v) => onChange(axis, typeof v === 'number' && !Number.isNaN(v) ? v : 0)}
+              style={{ width: '100%' }}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 
-  /**
-   * 处理平行光配置变化
-   */
-  const handleDirectionalChange = useCallback((field: string, value: any) => {
-    dispatch(setDirectionalLight({ [field]: value }));
-  }, [dispatch]);
-
-  /**
-   * 处理半球光配置变化
-   */
-  const handleHemisphereChange = useCallback((field: string, value: any) => {
-    record(`半球光 ${field} = ${value}`);
-    dispatch(setHemisphereLight({ [field]: value }));
-  }, [dispatch, record]);
-
-  /**
-   * 处理点光源配置变化
-   */
-  const handlePointChange = useCallback((field: string, value: any) => {
-    record(`点光源 ${field} = ${value}`);
-    dispatch(setPointLight({ [field]: value }));
-  }, [dispatch, record]);
-
-  /**
-   * 处理聚光灯配置变化
-   */
-  const handleSpotChange = useCallback((field: string, value: any) => {
-    record(`聚光灯 ${field} = ${value}`);
-    dispatch(setSpotLight({ [field]: value }));
-  }, [dispatch, record]);
-
-  /**
-   * 处理位置变化
-   */
-  const handlePositionChange = useCallback((
-    lightType: keyof LightingConfig,
-    axis: keyof Vector3,
-    value: number | string | null
-  ) => {
-    const num = Number(value ?? 0);
-    record(`${lightType} 位置 ${axis} = ${num}`);
-    
-    switch(lightType) {
-      case 'directional':
-        dispatch(setDirectionalLightPosition({ [axis]: num }));
-        break;
-      case 'point':
-        dispatch(setPointLightPosition({ [axis]: num }));
-        break;
-      case 'spot':
-        dispatch(setSpotLightPosition({ [axis]: num }));
-        break;
-      case 'hemisphere':
-        dispatch(setHemisphereLight({ 
-          position: { 
-            ...lightingConfig.hemisphere.position, 
-            [axis]: num 
-          } 
-        }));
-        break;
-    }
-  }, [dispatch, record, lightingConfig]);
-
-  /**
-   * 处理目标点变化（聚光灯）
-   */
-  const handleTargetChange = useCallback((axis: keyof Vector3, value: number | string | null) => {
-    const num = Number(value ?? 0);
-    record(`聚光灯目标 ${axis} = ${num}`);
-    dispatch(setSpotLightTarget({ [axis]: num }));
-  }, [dispatch, record]);
-
-  /**
-   * 处理颜色变化
-   */
-  const handleColorChange = useCallback((
-    lightType: keyof LightingConfig,
-    field: string,
-    color: Color
-  ) => {
-    const hexColor = color.toHexString();
-    record(`${lightType} 颜色修改`);
-    
-    switch(lightType) {
-      case 'ambient':
-        dispatch(setAmbientLight({ [field]: hexColor }));
-        break;
-      case 'directional':
-        dispatch(setDirectionalLight({ [field]: hexColor }));
-        break;
-      case 'hemisphere':
-        dispatch(setHemisphereLight({ [field]: hexColor }));
-        break;
-      case 'point':
-        dispatch(setPointLight({ [field]: hexColor }));
-        break;
-      case 'spot':
-        dispatch(setSpotLight({ [field]: hexColor }));
-        break;
-    }
-  }, [dispatch, record]);
-
-  /* ---------- 构建 Collapse items ---------- */
   const items = [
     {
       key: 'ambient',
       label: (
         <div className="panel-header">
-          <BulbOutlined className="panel-icon" />
-          <span>环境光</span>
-          <div onClick={(e) => e.stopPropagation()}>
-            <RSwitch
-              record={record}
-              field="ambient.enabled"
-              size="small"
-              checked={lightingConfig.ambient.enabled}
-              onChange={(checked) => handleAmbientChange('enabled', checked)}
-            />
-          </div>
+          <SunOutlined className="panel-icon" />
+          <span>环境光 (Ambient)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={lightingConfig.ambient.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setAmbientLight({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <label className="config-label">强度</label>
-            <RInputNumber
-              record={record}
-              field="ambient.intensity"
-              value={lightingConfig.ambient.intensity}
-              onChange={(value) => handleAmbientChange('intensity', value || 0)}
-              min={0}
-              max={2}
-              step={0.1}
-              className="config-input-number"
-              disabled={!lightingConfig.ambient.enabled}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>颜色</span>
+            <ColorPicker
+              size="small"
+              showText
+              value={lightingConfig.ambient.color}
+              onChange={(c) => dispatch(setAmbientLight({ color: c.toHexString() }))}
             />
           </div>
-          
-          <div className="config-item">
-            <label className="config-label">颜色</label>
-            <RColorPicker
-              record={record}
-              field="ambient.color"
-              value={lightingConfig.ambient.color}
-              onChange={(color) => handleColorChange('ambient', 'color', color)}
-              disabled={!lightingConfig.ambient.enabled}
-              className="config-color-picker"
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>强度</span>
+              <span className="tabular-nums">{lightingConfig.ambient.intensity.toFixed(2)}</span>
+            </div>
+            <Slider
+              min={0}
+              max={2}
+              step={0.02}
+              value={lightingConfig.ambient.intensity}
+              onChange={(intensity) => dispatch(setAmbientLight({ intensity }))}
             />
           </div>
         </div>
@@ -211,99 +115,66 @@ const LightingConfigPanel: React.FC = memo(() => {
       key: 'directional',
       label: (
         <div className="panel-header">
-          <SunOutlined className="panel-icon" />
-          <span>平行光</span>
-          <div onClick={(e) => e.stopPropagation()}>
-            <RSwitch
-              record={record}
-              field="directional.enabled"
-              size="small"
-              checked={lightingConfig.directional.enabled}
-              onChange={(checked) => handleDirectionalChange('enabled', checked)}
-            />
-          </div>
+          <BulbOutlined className="panel-icon" />
+          <span>平行主光 (Key Sun)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={lightingConfig.directional.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setDirectionalLight({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <label className="config-label">强度</label>
-            <RInputNumber
-              record={record}
-              field="directional.intensity"
-              value={lightingConfig.directional.intensity}
-              onChange={(value) => handleDirectionalChange('intensity', value || 0)}
-              min={0}
-              max={2}
-              step={0.1}
-              className="config-input-number"
-              disabled={!lightingConfig.directional.enabled}
-            />
-          </div>
-          
-          <div className="config-item">
-            <label className="config-label">颜色</label>
-            <RColorPicker
-              record={record}
-              field="directional.color"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>主光色温</span>
+            <ColorPicker
+              size="small"
+              showText
               value={lightingConfig.directional.color}
-              onChange={(color) => handleColorChange('directional', 'color', color)}
-              disabled={!lightingConfig.directional.enabled}
-              className="config-color-picker"
+              onChange={(c) => dispatch(setDirectionalLight({ color: c.toHexString() }))}
             />
           </div>
-
-          {/* 位置 */}
-          <div className="config-group">
-            <Text className="config-group-title">位置</Text>
-            <div className="config-row">
-              <div className="config-item config-item--third">
-                <label className="config-label">X</label>
-                <RInputNumber
-                  record={record}
-                  field="directional.position.x"
-                  value={lightingConfig.directional.position.x}
-                  onChange={(value) => handlePositionChange('directional', 'x', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.directional.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Y</label>
-                <RInputNumber
-                  record={record}
-                  field="directional.position.y"
-                  value={lightingConfig.directional.position.y}
-                  onChange={(value) => handlePositionChange('directional', 'y', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.directional.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Z</label>
-                <RInputNumber
-                  record={record}
-                  field="directional.position.z"
-                  value={lightingConfig.directional.position.z}
-                  onChange={(value) => handlePositionChange('directional', 'z', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.directional.enabled}
-                />
-              </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>光照强度</span>
+              <span className="tabular-nums">{lightingConfig.directional.intensity.toFixed(2)}</span>
             </div>
+            <Slider
+              min={0}
+              max={8}
+              step={0.1}
+              value={lightingConfig.directional.intensity}
+              onChange={(intensity) => dispatch(setDirectionalLight({ intensity }))}
+            />
           </div>
-
-          <div className="config-item">
-            <label className="config-label">投射阴影</label>
-            <RSwitch
-              record={record}
-              field="directional.castShadow"
+          {renderVec3('光源位置', lightingConfig.directional.position, (axis, val) =>
+            dispatch(setDirectionalLightPosition({ [axis]: val }))
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>投射实时阴影</span>
+            <Switch
+              size="small"
               checked={lightingConfig.directional.castShadow}
-              onChange={(checked) => handleDirectionalChange('castShadow', checked)}
-              disabled={!lightingConfig.directional.enabled}
+              onChange={(castShadow) => dispatch(setDirectionalLight({ castShadow }))}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>阴影贴图精度</span>
+            <Select
+              size="small"
+              style={{ width: 108 }}
+              value={lightingConfig.directional.shadowMapSize}
+              onChange={(shadowMapSize) => dispatch(setDirectionalLight({ shadowMapSize }))}
+              options={[
+                { value: 512, label: '512 (低)' },
+                { value: 1024, label: '1024 (中)' },
+                { value: 2048, label: '2048 (高)' },
+                { value: 4096, label: '4096 (超清)' },
+              ]}
             />
           </div>
         </div>
@@ -314,100 +185,49 @@ const LightingConfigPanel: React.FC = memo(() => {
       label: (
         <div className="panel-header">
           <GlobalOutlined className="panel-icon" />
-          <span>半球光</span>
-          <div onClick={(e) => e.stopPropagation()}>
-            <RSwitch 
-              record={record}
-              field="hemisphere.enabled"
-              size="small"
-              checked={lightingConfig.hemisphere.enabled}
-              onChange={(checked) => handleHemisphereChange('enabled', checked)}
-            />
-          </div>
+          <span>天地补光 (Hemisphere)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={lightingConfig.hemisphere.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setHemisphereLight({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <label className="config-label">强度</label>
-            <RInputNumber
-              record={record}
-              field="hemisphere.intensity"
-              value={lightingConfig.hemisphere.intensity}
-              onChange={(value) => handleHemisphereChange('intensity', value || 0)}
-              min={0}
-              max={2}
-              step={0.1}
-              className="config-input-number"
-              disabled={!lightingConfig.hemisphere.enabled}
-            />
-          </div>
-          
-          <div className="config-item">
-            <label className="config-label">天空颜色</label>
-            <RColorPicker
-              record={record}
-              field="hemisphere.skyColor"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>天光色</span>
+            <ColorPicker
+              size="small"
+              showText
               value={lightingConfig.hemisphere.skyColor}
-              onChange={(color) => handleColorChange('hemisphere', 'skyColor', color)}
-              disabled={!lightingConfig.hemisphere.enabled}
-              className="config-color-picker"
+              onChange={(c) => dispatch(setHemisphereLight({ skyColor: c.toHexString() }))}
             />
           </div>
-
-          <div className="config-item">
-            <label className="config-label">地面颜色</label>
-            <RColorPicker
-              record={record}
-              field="hemisphere.groundColor"
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>地面反光色</span>
+            <ColorPicker
+              size="small"
+              showText
               value={lightingConfig.hemisphere.groundColor}
-              onChange={(color) => handleColorChange('hemisphere', 'groundColor', color)}
-              disabled={!lightingConfig.hemisphere.enabled}
-              className="config-color-picker"
+              onChange={(c) => dispatch(setHemisphereLight({ groundColor: c.toHexString() }))}
             />
           </div>
-
-          {/* 位置 */}
-          <div className="config-group">
-            <Text className="config-group-title">位置</Text>
-            <div className="config-row">
-              <div className="config-item config-item--third">
-                <label className="config-label">X</label>
-                <RInputNumber
-                  record={record}
-                  field="hemisphere.position.x"
-                  value={lightingConfig.hemisphere.position.x}
-                  onChange={(value) => handlePositionChange('hemisphere', 'x', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.hemisphere.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Y</label>
-                <RInputNumber
-                  record={record}
-                  field="hemisphere.position.y"
-                  value={lightingConfig.hemisphere.position.y}
-                  onChange={(value) => handlePositionChange('hemisphere', 'y', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.hemisphere.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Z</label>
-                <RInputNumber
-                  record={record}
-                  field="hemisphere.position.z"
-                  value={lightingConfig.hemisphere.position.z}
-                  onChange={(value) => handlePositionChange('hemisphere', 'z', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.hemisphere.enabled}
-                />
-              </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>补光强度</span>
+              <span className="tabular-nums">{lightingConfig.hemisphere.intensity.toFixed(2)}</span>
             </div>
+            <Slider
+              min={0}
+              max={3}
+              step={0.05}
+              value={lightingConfig.hemisphere.intensity}
+              onChange={(intensity) => dispatch(setHemisphereLight({ intensity }))}
+            />
           </div>
         </div>
       ),
@@ -416,145 +236,64 @@ const LightingConfigPanel: React.FC = memo(() => {
       key: 'point',
       label: (
         <div className="panel-header">
-          <EnvironmentOutlined className="panel-icon" />
-          <span>点光源</span>
-          <div onClick={(e) => e.stopPropagation()}>
-            <RSwitch 
-              record={record}
-              field="point.enabled"
-              size="small"
-              checked={lightingConfig.point.enabled}
-              onChange={(checked) => handlePointChange('enabled', checked)}
-            />
-          </div>
+          <ThunderboltOutlined className="panel-icon" />
+          <span>轮廓点光源 (Rim Point)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={lightingConfig.point.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setPointLight({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <label className="config-label">强度</label>
-            <RInputNumber
-              record={record}
-              field="point.intensity"
-              value={lightingConfig.point.intensity}
-              onChange={(value) => handlePointChange('intensity', value || 0)}
-              min={0}
-              max={2}
-              step={0.1}
-              className="config-input-number"
-              disabled={!lightingConfig.point.enabled}
-            />
-          </div>
-          
-          <div className="config-item">
-            <label className="config-label">颜色</label>
-            <RColorPicker
-              record={record}
-              field="point.color"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>颜色</span>
+            <ColorPicker
+              size="small"
+              showText
               value={lightingConfig.point.color}
-              onChange={(color) => handleColorChange('point', 'color', color)}
-              disabled={!lightingConfig.point.enabled}
-              className="config-color-picker"
+              onChange={(c) => dispatch(setPointLight({ color: c.toHexString() }))}
             />
           </div>
-
-          <div className="config-row">
-            <div className="config-item config-item--half">
-              <label className="config-label">距离</label>
-              <RInputNumber
-                record={record}
-                field="point.distance"
-                value={lightingConfig.point.distance}
-                onChange={(value) => handlePointChange('distance', value || 0)}
-                min={0}
-                max={100}
-                step={1}
-                className="config-input-number"
-                disabled={!lightingConfig.point.enabled}
-              />
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>物理亮度 (cd)</span>
+              <span className="tabular-nums">{lightingConfig.point.intensity.toFixed(0)}</span>
             </div>
-            <div className="config-item config-item--half">
-              <label className="config-label">衰减</label>
-              <RInputNumber
-                record={record}
-                field="point.decay"
-                value={lightingConfig.point.decay}
-                onChange={(value) => handlePointChange('decay', value || 0)}
-                min={0}
-                max={2}
-                step={0.1}
-                className="config-input-number"
-                disabled={!lightingConfig.point.enabled}
-              />
-            </div>
+            <Slider
+              min={0}
+              max={150}
+              step={1}
+              value={lightingConfig.point.intensity}
+              onChange={(intensity) => dispatch(setPointLight({ intensity }))}
+            />
           </div>
-
-          {/* 位置 */}
-          <div className="config-group">
-            <Text className="config-group-title">位置</Text>
-            <div className="config-row">
-              <div className="config-item config-item--third">
-                <label className="config-label">X</label>
-                <RInputNumber
-                  record={record}
-                  field="point.position.x"
-                  value={lightingConfig.point.position.x}
-                  onChange={(value) => handlePositionChange('point', 'x', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.point.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Y</label>
-                <RInputNumber
-                  record={record}
-                  field="point.position.y"
-                  value={lightingConfig.point.position.y}
-                  onChange={(value) => handlePositionChange('point', 'y', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.point.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Z</label>
-                <RInputNumber
-                  record={record}
-                  field="point.position.z"
-                  value={lightingConfig.point.position.z}
-                  onChange={(value) => handlePositionChange('point', 'z', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.point.enabled}
-                />
-              </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>照射距离</span>
+              <span className="tabular-nums">{lightingConfig.point.distance} m</span>
             </div>
+            <Slider
+              min={4}
+              max={60}
+              step={1}
+              value={lightingConfig.point.distance}
+              onChange={(distance) => dispatch(setPointLight({ distance }))}
+            />
           </div>
-
-          <div className="config-item">
-            <label className="config-label">投射阴影</label>
-            <RSwitch
-              record={record}
-              field="point.castShadow"
+          {renderVec3('点光源位置', lightingConfig.point.position, (axis, val) =>
+            dispatch(setPointLightPosition({ [axis]: val }))
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>投射阴影</span>
+            <Switch
+              size="small"
               checked={lightingConfig.point.castShadow}
-              onChange={(checked) => handlePointChange('castShadow', checked)}
-              disabled={!lightingConfig.point.enabled}
-            />
-          </div>
-
-          <div className="config-item">
-            <label className="config-label">阴影贴图尺寸</label>
-            <RInputNumber
-              record={record}
-              field="point.shadowMapSize"
-              value={lightingConfig.point.shadowMapSize}
-              onChange={(value) => handlePointChange('shadowMapSize', value || 512)}
-              min={256}
-              max={2048}
-              step={256}
-              className="config-input-number"
-              disabled={!lightingConfig.point.enabled || !lightingConfig.point.castShadow}
+              onChange={(castShadow) => dispatch(setPointLight({ castShadow }))}
             />
           </div>
         </div>
@@ -564,219 +303,82 @@ const LightingConfigPanel: React.FC = memo(() => {
       key: 'spot',
       label: (
         <div className="panel-header">
-          <HighlightOutlined className="panel-icon" />
-          <span>聚光灯</span>
-          <div onClick={(e) => e.stopPropagation()}>
-            <RSwitch 
-              record={record}
-              field="spot.enabled"
-              size="small"
-              checked={lightingConfig.spot.enabled}
-              onChange={(checked) => handleSpotChange('enabled', checked)}
-            />
-          </div>
+          <AimOutlined className="panel-icon" />
+          <span>戏剧聚光灯 (Spot)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={lightingConfig.spot.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setSpotLight({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <label className="config-label">强度</label>
-            <RInputNumber
-              record={record}
-              field="spot.intensity"
-              value={lightingConfig.spot.intensity}
-              onChange={(value) => handleSpotChange('intensity', value || 0)}
-              min={0}
-              max={2}
-              step={0.1}
-              className="config-input-number"
-              disabled={!lightingConfig.spot.enabled}
-            />
-          </div>
-          
-          <div className="config-item">
-            <label className="config-label">颜色</label>
-            <RColorPicker
-              record={record}
-              field="spot.color"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>聚光颜色</span>
+            <ColorPicker
+              size="small"
+              showText
               value={lightingConfig.spot.color}
-              onChange={(color) => handleColorChange('spot', 'color', color)}
-              disabled={!lightingConfig.spot.enabled}
-              className="config-color-picker"
+              onChange={(c) => dispatch(setSpotLight({ color: c.toHexString() }))}
             />
           </div>
-
-          <div className="config-row">
-            <div className="config-item config-item--half">
-              <label className="config-label">距离</label>
-              <RInputNumber
-                record={record}
-                field="spot.distance"
-                value={lightingConfig.spot.distance}
-                onChange={(value) => handleSpotChange('distance', value || 0)}
-                min={0}
-                max={100}
-                step={1}
-                className="config-input-number"
-                disabled={!lightingConfig.spot.enabled}
-              />
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>物理亮度 (cd)</span>
+              <span className="tabular-nums">{lightingConfig.spot.intensity.toFixed(0)}</span>
             </div>
-            <div className="config-item config-item--half">
-              <label className="config-label">衰减</label>
-              <RInputNumber
-                record={record}
-                field="spot.decay"
-                value={lightingConfig.spot.decay}
-                onChange={(value) => handleSpotChange('decay', value || 0)}
-                min={0}
-                max={2}
-                step={0.1}
-                className="config-input-number"
-                disabled={!lightingConfig.spot.enabled}
-              />
-            </div>
+            <Slider
+              min={0}
+              max={220}
+              step={2}
+              value={lightingConfig.spot.intensity}
+              onChange={(intensity) => dispatch(setSpotLight({ intensity }))}
+            />
           </div>
-
-          <div className="config-row">
-            <div className="config-item config-item--half">
-              <label className="config-label">角度</label>
-              <RInputNumber
-                record={record}
-                field="spot.angle"
-                value={Math.round(lightingConfig.spot.angle * 180 / Math.PI)}
-                onChange={(value) => handleSpotChange('angle', Number(value ?? 45) * Math.PI / 180)}
-                min={0}
-                max={90}
-                step={1}
-                className="config-input-number"
-                disabled={!lightingConfig.spot.enabled}
-              />
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>光束张角</span>
+              <span className="tabular-nums">
+                {Math.round((lightingConfig.spot.angle * 180) / Math.PI)}°
+              </span>
             </div>
-            <div className="config-item config-item--half">
-              <label className="config-label">半影</label>
-              <RInputNumber
-                record={record}
-                field="spot.penumbra"
-                value={lightingConfig.spot.penumbra}
-                onChange={(value) => handleSpotChange('penumbra', value || 0)}
-                min={0}
-                max={1}
-                step={0.01}
-                className="config-input-number"
-                disabled={!lightingConfig.spot.enabled}
-              />
-            </div>
+            <Slider
+              min={0.15}
+              max={1.35}
+              step={0.02}
+              value={lightingConfig.spot.angle}
+              onChange={(angle) => dispatch(setSpotLight({ angle }))}
+            />
           </div>
-
-          {/* 位置 */}
-          <div className="config-group">
-            <Text className="config-group-title">位置</Text>
-            <div className="config-row">
-              <div className="config-item config-item--third">
-                <label className="config-label">X</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.position.x"
-                  value={lightingConfig.spot.position.x}
-                  onChange={(value) => handlePositionChange('spot', 'x', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Y</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.position.y"
-                  value={lightingConfig.spot.position.y}
-                  onChange={(value) => handlePositionChange('spot', 'y', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Z</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.position.z"
-                  value={lightingConfig.spot.position.z}
-                  onChange={(value) => handlePositionChange('spot', 'z', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>边缘羽化 (Penumbra)</span>
+              <span className="tabular-nums">{lightingConfig.spot.penumbra.toFixed(2)}</span>
             </div>
+            <Slider
+              min={0}
+              max={1}
+              step={0.02}
+              value={lightingConfig.spot.penumbra}
+              onChange={(penumbra) => dispatch(setSpotLight({ penumbra }))}
+            />
           </div>
-
-          {/* 目标点 */}
-          <div className="config-group">
-            <Text className="config-group-title">目标点</Text>
-            <div className="config-row">
-              <div className="config-item config-item--third">
-                <label className="config-label">X</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.target.x"
-                  value={lightingConfig.spot.target.x}
-                  onChange={(value) => handleTargetChange('x', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Y</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.target.y"
-                  value={lightingConfig.spot.target.y}
-                  onChange={(value) => handleTargetChange('y', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
-              <div className="config-item config-item--third">
-                <label className="config-label">Z</label>
-                <RInputNumber
-                  record={record}
-                  field="spot.target.z"
-                  value={lightingConfig.spot.target.z}
-                  onChange={(value) => handleTargetChange('z', value || 0)}
-                  step={0.1}
-                  className="config-input-number"
-                  disabled={!lightingConfig.spot.enabled}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="config-item">
-            <label className="config-label">投射阴影</label>
-            <RSwitch
-              record={record}
-              field="spot.castShadow"
+          {renderVec3('聚光灯位置', lightingConfig.spot.position, (axis, val) =>
+            dispatch(setSpotLightPosition({ [axis]: val }))
+          )}
+          {renderVec3('照射目标点', lightingConfig.spot.target, (axis, val) =>
+            dispatch(setSpotLightTarget({ [axis]: val }))
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>投射阴影</span>
+            <Switch
+              size="small"
               checked={lightingConfig.spot.castShadow}
-              onChange={(checked) => handleSpotChange('castShadow', checked)}
-              disabled={!lightingConfig.spot.enabled}
-            />
-          </div>
-
-          <div className="config-item">
-            <label className="config-label">阴影贴图尺寸</label>
-            <RInputNumber
-              record={record}
-              field="spot.shadowMapSize"
-              value={lightingConfig.spot.shadowMapSize}
-              onChange={(value) => handleSpotChange('shadowMapSize', value || 512)}
-              min={256}
-              max={2048}
-              step={256}
-              className="config-input-number"
-              disabled={!lightingConfig.spot.enabled || !lightingConfig.spot.castShadow}
+              onChange={(castShadow) => dispatch(setSpotLight({ castShadow }))}
             />
           </div>
         </div>
@@ -786,16 +388,75 @@ const LightingConfigPanel: React.FC = memo(() => {
 
   return (
     <div className="lighting-config-panel">
-      <Collapse
-        items={items}
-        defaultActiveKey={['ambient', 'directional', 'hemisphere', 'point', 'spot']}
-        ghost
-        expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 180 : 0} />}
-      />
+      {/* 一键影视级布光预设 */}
+      <div className="material-quick-presets">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 8,
+          }}
+        >
+          <span className="presets-label" style={{ marginBottom: 0 }}>
+            影视棚拍布光预设
+          </span>
+          <Button
+            type="text"
+            size="small"
+            icon={<ReloadOutlined />}
+            onClick={() => dispatch(resetToDefaults())}
+            style={{ fontSize: 11, height: 22, padding: '0 4px' }}
+          >
+            重置
+          </Button>
+        </div>
+        <div className="hdri-preset-grid">
+          {STUDIO_LIGHTING_PRESETS.map((preset) => {
+            const isActive = activePreset === preset.name;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={`hdri-preset-card ${isActive ? 'is-active' : ''}`}
+                title={preset.subtitle}
+                onClick={() =>
+                  dispatch(applyPreset({ name: preset.name, config: preset.config }))
+                }
+              >
+                <span
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 4,
+                    background: preset.swatch,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 500,
+                      color: 'var(--studio-text)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {preset.name}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <Collapse items={items} defaultActiveKey={['directional', 'point', 'spot']} ghost />
     </div>
   );
-});
-
-LightingConfigPanel.displayName = 'LightingConfigPanel';
+};
 
 export default LightingConfigPanel;

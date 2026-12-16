@@ -122,6 +122,24 @@ export interface HalftoneConfig {
   greyscale: boolean;
 }
 
+export interface VignetteConfig {
+  enabled: boolean;
+  offset: number;
+  darkness: number;
+}
+
+export interface ColorGradingConfig {
+  enabled: boolean;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+}
+
+export interface ChromaticAberrationConfig {
+  enabled: boolean;
+  offset: number;
+}
+
 /**
  * 完整的后期处理配置
  */
@@ -142,6 +160,12 @@ export interface PostProcessingConfig {
   pixel: PixelConfig;
   // 半色调配置
   halftone: HalftoneConfig;
+  // 电影暗角（可选，兼容旧快照）
+  vignette?: VignetteConfig;
+  // 调色（亮度/对比度/饱和度）
+  colorGrading?: ColorGradingConfig;
+  // 镜头色散
+  chromaticAberration?: ChromaticAberrationConfig;
 }
 
 /**

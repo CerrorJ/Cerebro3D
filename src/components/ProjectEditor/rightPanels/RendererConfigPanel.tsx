@@ -1,138 +1,75 @@
 /**
- * 渲染器配置面板组件
- * @author Cerror
- * @since 2025-06-26
+ * 渲染器配置面板（RendererConfigPanel）
+ * 重构：4 套商业渲染预设 + ACESFilmic 曝光度实时控制 + 阴影滤波质量 + 渲染清晰度 + 间接光弹射 (GI)
  */
 
-import React, { useCallback, memo } from 'react';
-import { Select as AntSelect, Collapse } from 'antd';
-import { RSwitch, RSelect, RSlider, RInput, RInputNumber } from '@/components/common/recordable';
-import { useRecord } from '@/hooks/common/useRecord';
-import { useThrottledCallback } from '@/hooks/common/useThrottledCallback';
-import { useAppDispatch, useAppSelector } from '@/store';
-import { 
-  DesktopOutlined,
-  CloudOutlined,
-  BulbOutlined,
-  DownOutlined
-} from '@ant-design/icons';
+import React from 'react';
+import { Collapse, Select, Slider, Switch, ColorPicker, Button } from 'antd';
 import {
-  setAntialiasingConfig,
+  DesktopOutlined,
+  BgColorsOutlined,
+  SunOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
+import { useAppDispatch, useAppSelector } from '@/store';
+import {
   setToneMappingConfig,
   setFrameRateConfig,
   setShadowConfig,
   setGlobalIlluminationConfig,
+  applyRendererPreset,
+  resetRendererToDefaults,
 } from '@/store/slices/rendererSlice';
-import type { 
-  RendererAntialiasingConfig,
-  ToneMappingConfig,
-  FrameRateConfig,
-  RendererShadowConfig,
-  GlobalIlluminationConfig
-} from './types/RendererConfig.types';
+import { STUDIO_RENDERER_PRESETS } from './constants/RendererConfig.constants';
 import './styles/RendererConfigPanel.scss';
 
-const { Option } = AntSelect;
-
-/**
- * 渲染器配置面板组件
- * 提供渲染器相关的详细配置选项
- * @author Cerror
- * @since 2025-06-26
- */
-const RendererConfigPanel: React.FC = memo(() => {
+const RendererConfigPanel: React.FC = () => {
   const dispatch = useAppDispatch();
-  const rendererConfig = useAppSelector(state => state.renderer.config);
-  
-  // 记录器
-  const record = useRecord('渲染器');
+  const config = useAppSelector((state) => state.renderer.config);
+  const activePreset = useAppSelector((state) => state.renderer.activePreset);
 
-  // 抗锯齿配置更新处理函数
-  const handleAntialiasingChange = useCallback((updates: Partial<RendererAntialiasingConfig>) => {
-    dispatch(setAntialiasingConfig(updates));
-  }, [dispatch]);
+  const exposure = config.toneMapping.exposure ?? 1.08;
 
-  // 色调映射配置更新处理函数
-  const handleToneMappingChange = useCallback((updates: Partial<ToneMappingConfig>) => {
-    dispatch(setToneMappingConfig(updates));
-  }, [dispatch]);
-
-  // 帧率限制配置更新处理函数
-  const handleFrameRateChange = useCallback((updates: Partial<FrameRateConfig>) => {
-    dispatch(setFrameRateConfig(updates));
-  }, [dispatch]);
-
-  // 阴影配置更新处理函数
-  const handleShadowChange = useCallback((updates: Partial<RendererShadowConfig>) => {
-    dispatch(setShadowConfig(updates));
-  }, [dispatch]);
-
-  // 全局光影配置更新处理函数
-  const handleGlobalIlluminationChange = useCallback((updates: Partial<GlobalIlluminationConfig>) => {
-    dispatch(setGlobalIlluminationConfig(updates));
-  }, [dispatch]);
-
-  // 节流处理滑块操作以提高性能
-  const throttledGlobalIlluminationChange = useThrottledCallback(handleGlobalIlluminationChange, 50);
-
-  const collapseItems = [
+  const items = [
     {
-      key: 'renderer',
+      key: 'tone',
       label: (
         <div className="panel-header">
-          <DesktopOutlined className="panel-icon" />
-          <span>渲染器</span>
+          <BgColorsOutlined className="panel-icon" />
+          <span>色彩映射与曝光 (Tone Mapping)</span>
         </div>
       ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">抗锯齿</span>
-              <RSwitch
-                record={record}
-                field="antialiasing.enabled"
-                checked={rendererConfig.antialiasing.enabled}
-                onChange={(enabled: boolean) => handleAntialiasingChange({ enabled })}
-                className="config-switch"
-                size="small"
-              />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>色调曲线</span>
+            <Select
+              size="small"
+              style={{ width: 136 }}
+              value={config.toneMapping.type}
+              onChange={(type) => dispatch(setToneMappingConfig({ type }))}
+              options={[
+                { value: 'ACESFilmic', label: 'ACES Filmic (推荐)' },
+                { value: 'Cineon', label: 'Cineon 胶片' },
+                { value: 'Reinhard', label: 'Reinhard 柔和' },
+                { value: 'Linear', label: 'Linear 线性' },
+                { value: 'No', label: '无映射 (Raw)' },
+              ]}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>全局曝光度 (Exposure)</span>
+              <span className="tabular-nums">{exposure.toFixed(2)} EV</span>
             </div>
-          </div>
-
-          <div className="config-item">
-            <span className="config-label">色调映射</span>
-            <RSelect
-              record={record}
-              field="toneMapping.type"
-              value={rendererConfig.toneMapping.type}
-              onChange={(type) => handleToneMappingChange({ type })}
-              className="config-select"
-              size="small"
-            >
-              <Option value="No">No</Option>
-              <Option value="Linear">Linear</Option>
-              <Option value="Reinhard">Reinhard</Option>
-              <Option value="Cineon">Cineon</Option>
-              <Option value="ACESFilmic">ACESFilmic</Option>
-            </RSelect>
-          </div>
-
-          <div className="config-item">
-            <span className="config-label">帧率限制</span>
-            <RSelect
-              record={record}
-              field="frameRate.type"
-              value={rendererConfig.frameRate.type}
-              onChange={(type) => handleFrameRateChange({ type })}
-              className="config-select"
-              size="small"
-            >
-              <Option value="高帧率">高帧率</Option>
-              <Option value="中帧率">中帧率</Option>
-              <Option value="低帧率">低帧率</Option>
-              <Option value="自适应">自适应</Option>
-            </RSelect>
+            <Slider
+              min={0.3}
+              max={2.4}
+              step={0.02}
+              value={exposure}
+              onChange={(val) => dispatch(setToneMappingConfig({ exposure: val }))}
+            />
           </div>
         </div>
       ),
@@ -141,222 +78,117 @@ const RendererConfigPanel: React.FC = memo(() => {
       key: 'shadow',
       label: (
         <div className="panel-header">
-          <CloudOutlined className="panel-icon" />
-          <span>阴影</span>
+          <DesktopOutlined className="panel-icon" />
+          <span>阴影品质与画质清晰度</span>
         </div>
       ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">启用</span>
-              <RSwitch
-                record={record}
-                field="shadow.enabled"
-                checked={rendererConfig.shadow.enabled}
-                onChange={(enabled: boolean) => handleShadowChange({ enabled })}
-                className="config-switch"
-                size="small"
-              />
-            </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>实时阴影渲染</span>
+            <Switch
+              size="small"
+              checked={config.shadow.enabled}
+              onChange={(enabled) => dispatch(setShadowConfig({ enabled }))}
+            />
           </div>
 
-          <div className="config-item">
-            <span className="config-label">类型</span>
-            <RSelect
-              record={record}
-              field="shadow.type"
-              value={rendererConfig.shadow.type}
-              onChange={(type) => handleShadowChange({ type })}
-              disabled={!rendererConfig.shadow.enabled}
-              className="config-select"
+          {config.shadow.enabled && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>阴影滤波模式</span>
+              <Select
+                size="small"
+                style={{ width: 136 }}
+                value={config.shadow.type}
+                onChange={(type) => dispatch(setShadowConfig({ type }))}
+                options={[
+                  { value: 'PCF Soft', label: 'PCF Soft (柔边推荐)' },
+                  { value: 'PCF', label: 'PCF 标准边缘' },
+                  { value: 'VSM', label: 'VSM 平滑衰减' },
+                  { value: 'Basic', label: 'Basic 硬阴影' },
+                ]}
+              />
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>像素清晰度 (DPR)</span>
+            <Select
               size="small"
-            >
-              <Option value="Basic">Basic</Option>
-              <Option value="PCF">PCF</Option>
-              <Option value="PCF Soft">PCF Soft</Option>
-              <Option value="VSM">VSM</Option>
-            </RSelect>
+              style={{ width: 136 }}
+              value={config.frameRate.type}
+              onChange={(type) => dispatch(setFrameRateConfig({ type }))}
+              options={[
+                { value: '高帧率', label: '超清 (最高 2x DPR)' },
+                { value: '中帧率', label: '均衡 (最高 1.5x)' },
+                { value: '低帧率', label: '性能优先 (1x)' },
+              ]}
+            />
           </div>
         </div>
       ),
     },
     {
-      key: 'globalIllumination',
+      key: 'gi',
       label: (
         <div className="panel-header">
-          <BulbOutlined className="panel-icon" />
-          <span>全局光影</span>
+          <SunOutlined className="panel-icon" />
+          <span>间接光弹射 (GI Bounce)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={config.globalIllumination.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => dispatch(setGlobalIlluminationConfig({ enabled }))}
+        />
+      ),
       children: (
-        <div className="config-section">
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">启用</span>
-              <RSwitch
-                record={record}
-                field="globalIllumination.enabled"
-                checked={rendererConfig.globalIllumination.enabled}
-                onChange={(enabled: boolean) => handleGlobalIlluminationChange({ enabled })}
-                className="config-switch"
-                size="small"
-              />
-            </div>
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">溢出</span>
-              <RSwitch
-                record={record}
-                field="globalIllumination.bounce"
-                checked={rendererConfig.globalIllumination.bounce}
-                onChange={(bounce: boolean) => handleGlobalIlluminationChange({ bounce })}
-                className="config-switch"
-                size="small"
-                disabled={!rendererConfig.globalIllumination.enabled}
-              />
-            </div>
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">阴影远距</span>
-              <span className="config-value">{rendererConfig.globalIllumination.shadowDistance}</span>
-            </div>
-            <RInputNumber
-              record={record}
-              field="globalIllumination.shadowDistance"
-              value={rendererConfig.globalIllumination.shadowDistance}
-              onChange={(val) => handleGlobalIlluminationChange({ shadowDistance: Number(val ?? 1000) })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-number-input"
-              min={100}
-              max={10000}
-              step={100}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>开启地面二次反弹</span>
+            <Switch
+              size="small"
+              checked={config.globalIllumination.bounce}
+              onChange={(bounce) => dispatch(setGlobalIlluminationConfig({ bounce }))}
             />
           </div>
-
-          <div className="config-item">
-            <span className="config-label">视锥体分割</span>
-            <RSelect
-              record={record}
-              field="globalIllumination.cascadeSplits"
-              value={rendererConfig.globalIllumination.cascadeSplits}
-              onChange={(cascadeSplits) => handleGlobalIlluminationChange({ cascadeSplits })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-select"
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>间接补光色温</span>
+            <ColorPicker
               size="small"
-            >
-              <Option value="practical">practical</Option>
-              <Option value="uniform">uniform</Option>
-              <Option value="logarithmic">logarithmic</Option>
-            </RSelect>
+              showText
+              value={config.globalIllumination.lightColor}
+              onChange={(c) => dispatch(setGlobalIlluminationConfig({ lightColor: c.toHexString() }))}
+            />
           </div>
-
-          <div className="config-item">
-            <span className="config-label">阴影贴图</span>
-            <RSelect
-              record={record}
-              field="globalIllumination.shadowMapSize"
-              value={rendererConfig.globalIllumination.shadowMapSize}
-              onChange={(shadowMapSize) => handleGlobalIlluminationChange({ shadowMapSize })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-select"
-              size="small"
-            >
-              <Option value="1024 * 1024">1024 * 1024</Option>
-              <Option value="2048 * 2048">2048 * 2048</Option>
-              <Option value="4096 * 4096">4096 * 4096</Option>
-            </RSelect>
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">光强度</span>
-              <span className="config-value">{rendererConfig.globalIllumination.lightIntensity}</span>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>补光强度</span>
+              <span className="tabular-nums">
+                {config.globalIllumination.lightIntensity.toFixed(2)}
+              </span>
             </div>
-            <RInputNumber
-              record={record}
-              field="globalIllumination.lightIntensity"
-              value={rendererConfig.globalIllumination.lightIntensity}
-              onChange={(val) => handleGlobalIlluminationChange({ lightIntensity: Number(val ?? 1) })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-number-input"
+            <Slider
               min={0}
-              max={10}
-              step={0.1}
+              max={3}
+              step={0.05}
+              value={config.globalIllumination.lightIntensity}
+              onChange={(lightIntensity) => dispatch(setGlobalIlluminationConfig({ lightIntensity }))}
             />
           </div>
-
-          <div className="config-item">
-            <span className="config-label">光颜色</span>
-            <RInput
-              record={record}
-              field="globalIllumination.lightColor"
-              type="color"
-              value={rendererConfig.globalIllumination.lightColor}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleGlobalIlluminationChange({ lightColor: e.target.value })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-color-input"
-            />
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">光方向X</span>
-              <span className="config-value">{rendererConfig.globalIllumination.lightDirectionX.toFixed(2)}</span>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>阴影覆盖半径</span>
+              <span className="tabular-nums">{config.globalIllumination.shadowDistance} m</span>
             </div>
-            <RSlider
-              record={record}
-              field="globalIllumination.lightDirectionX"
-              min={-1}
-              max={1}
-              step={0.01}
-              value={rendererConfig.globalIllumination.lightDirectionX}
-              onChange={(lightDirectionX) => throttledGlobalIlluminationChange({ lightDirectionX })}
-              onChangeComplete={(lightDirectionX) => handleGlobalIlluminationChange({ lightDirectionX })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-slider"
-            />
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">光方向Y</span>
-              <span className="config-value">{rendererConfig.globalIllumination.lightDirectionY.toFixed(2)}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="globalIllumination.lightDirectionY"
-              min={-1}
-              max={1}
-              step={0.01}
-              value={rendererConfig.globalIllumination.lightDirectionY}
-              onChange={(lightDirectionY) => throttledGlobalIlluminationChange({ lightDirectionY })}
-              onChangeComplete={(lightDirectionY) => handleGlobalIlluminationChange({ lightDirectionY })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-slider"
-            />
-          </div>
-
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">光方向Z</span>
-              <span className="config-value">{rendererConfig.globalIllumination.lightDirectionZ.toFixed(2)}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="globalIllumination.lightDirectionZ"
-              min={-1}
-              max={1}
-              step={0.01}
-              value={rendererConfig.globalIllumination.lightDirectionZ}
-              onChange={(lightDirectionZ) => throttledGlobalIlluminationChange({ lightDirectionZ })}
-              onChangeComplete={(lightDirectionZ) => handleGlobalIlluminationChange({ lightDirectionZ })}
-              disabled={!rendererConfig.globalIllumination.enabled}
-              className="config-slider"
+            <Slider
+              min={6}
+              max={30}
+              step={1}
+              value={Math.min(30, config.globalIllumination.shadowDistance || 16)}
+              onChange={(shadowDistance) => dispatch(setGlobalIlluminationConfig({ shadowDistance }))}
             />
           </div>
         </div>
@@ -366,18 +198,64 @@ const RendererConfigPanel: React.FC = memo(() => {
 
   return (
     <div className="renderer-config-panel">
-      <Collapse
-        items={collapseItems}
-        defaultActiveKey={['renderer', 'shadow', 'globalIllumination']}
-        ghost
-        size="small"
-        className="config-collapse"
-        expandIcon={({ isActive }) => <DownOutlined rotate={isActive ? 180 : 0} />}
-      />
+      <div className="material-quick-presets">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 8,
+          }}
+        >
+          <span className="presets-label" style={{ marginBottom: 0 }}>
+            渲染管线预设
+          </span>
+          <Button
+            type="text"
+            size="small"
+            icon={<ReloadOutlined />}
+            onClick={() => dispatch(resetRendererToDefaults())}
+            style={{ fontSize: 11, height: 22, padding: '0 4px' }}
+          >
+            重置
+          </Button>
+        </div>
+        <div className="hdri-preset-grid">
+          {STUDIO_RENDERER_PRESETS.map((p) => {
+            const isActive = activePreset === p.name;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`hdri-preset-card ${isActive ? 'is-active' : ''}`}
+                title={p.subtitle}
+                onClick={() => dispatch(applyRendererPreset({ name: p.name, config: p.config }))}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--studio-text)' }}>
+                    {p.name}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: 'var(--studio-text-muted)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {p.subtitle}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <Collapse items={items} defaultActiveKey={['tone', 'shadow', 'gi']} ghost />
     </div>
   );
-});
+};
 
-RendererConfigPanel.displayName = 'RendererConfigPanel';
-
-export default RendererConfigPanel; 
+export default RendererConfigPanel;

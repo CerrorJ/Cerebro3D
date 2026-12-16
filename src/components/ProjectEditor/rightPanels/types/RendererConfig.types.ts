@@ -18,6 +18,8 @@ export interface RendererAntialiasingConfig {
 export interface ToneMappingConfig {
   // 映射类型
   type: 'No' | 'Linear' | 'Reinhard' | 'Cineon' | 'ACESFilmic';
+  // 曝光度 (0.3 - 2.5)
+  exposure?: number;
 }
 
 /**

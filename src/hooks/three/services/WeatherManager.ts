@@ -1,397 +1,413 @@
 /**
- * 天气效果管理器
- * 管理雾、雨、雪等天气效果在Three.js场景中的实现
- * @author Cerror
- * @since 2025-09-01
+ * 影视级天气效果管理器（WeatherManager）
+ * 全面重构：
+ * 1. 真实 3D 倾斜雨丝（THREE.LineSegments 渐变尾迹 + 聚焦摄影棚空间 + 地面水花涟漪）
+ * 2. 多层次柔焦飘雪（程序化柔光散景雪花贴图 + 独立风场相位/旋涡飘落）
+ * 3. 大气景深雾（Linear / Exponential 实时无缝同步）
  */
 
-import { 
+import {
   Scene,
   Fog,
   FogExp2,
   Color,
   Points,
+  LineSegments,
+  LineBasicMaterial,
   BufferGeometry,
   BufferAttribute,
   PointsMaterial,
   AdditiveBlending,
   Clock,
-  TextureLoader,
-  Texture
+  CanvasTexture,
+  MathUtils,
 } from 'three';
 import type { WeatherConfig } from '@/components/ProjectEditor/rightPanels/types/WeatherConfig.types';
+
+const RAIN_SPAN = 26;
+const RAIN_HEIGHT = 18;
+const SNOW_SPAN = 24;
+const SNOW_HEIGHT = 16;
+const RIPPLE_COUNT = 42;
+const RIPPLE_SEGMENTS = 16;
+
+function createSoftSnowflakeTexture(): CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size / 2;
+
+  // 柔和发光散景雪花核（无锯齿硬边）
+  const grad = ctx.createRadialGradient(half, half, 1, half, half, half);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(240,248,255,0.85)');
+  grad.addColorStop(0.7, 'rgba(215,235,255,0.25)');
+  grad.addColorStop(1, 'rgba(215,235,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export class WeatherManager {
   private scene: Scene;
   private weatherConfig: WeatherConfig;
-  
-  // 纹理加载器
-  private textureLoader: TextureLoader;
-  private rainTexture: Texture | null = null;
-  private snowTexture: Texture | null = null;
-  
-  // 雨效果相关
-  private rainParticles: Points | null = null;
+
+  private snowTexture: CanvasTexture | null = null;
+
+  // 3D 雨丝（LineSegments）
+  private rainLines: LineSegments | null = null;
   private rainGeometry: BufferGeometry | null = null;
-  private rainMaterial: PointsMaterial | null = null;
-  
-  // 雪效果相关
+  private rainMaterial: LineBasicMaterial | null = null;
+  private rainSpeeds: Float32Array | null = null;
+
+  // 地面雨滴水花涟漪
+  private rippleLines: LineSegments | null = null;
+  private rippleGeometry: BufferGeometry | null = null;
+  private rippleMaterial: LineBasicMaterial | null = null;
+  private rippleState: { x: number; z: number; age: number; maxAge: number; maxRadius: number }[] = [];
+
+  // 多层柔焦雪花
   private snowParticles: Points | null = null;
   private snowGeometry: BufferGeometry | null = null;
   private snowMaterial: PointsMaterial | null = null;
-  
-  
-  // 动画相关
+  private snowMeta: Float32Array | null = null; // [phase, fallSpeed, swayAmp] per particle
+
   private clock: Clock;
+  private elapsed = 0;
   private animationId: number | null = null;
 
   constructor(scene: Scene) {
     this.scene = scene;
     this.clock = new Clock();
-    this.textureLoader = new TextureLoader();
+    this.snowTexture = createSoftSnowflakeTexture();
     this.weatherConfig = {
-      fog: { enabled: false, type: 'Linear', color: '#888888', near: 1, far: 30, density: 0.02 },
-      rain: { enabled: false, speed: 0.4, color: '#ffffff', size: 0.5, arc: 95, opacity: 0.4, particleCount: 2000 },
-      snow: { enabled: false, speed: 1, density: 1, size: 0.5, opacity: 0.5, color: '#ffffff', particleCount: 1000 }
+      fog: { enabled: false, type: 'Exponential', color: '#181c26', near: 6, far: 28, density: 0.048 },
+      rain: { enabled: false, speed: 1.0, color: '#93c5fd', size: 0.55, arc: 12, opacity: 0.52, particleCount: 1800 },
+      snow: { enabled: false, speed: 0.7, density: 0.9, size: 0.24, opacity: 0.82, color: '#eef6ff', particleCount: 1600 },
     };
-    
-    // 预加载纹理
-    this.loadTextures();
   }
 
-  /**
-   * 加载天气效果纹理
-   * 预加载雨和雪的纹理文件
-   * @author Cerror
-   * @since 2025-09-04
-   */
-  private loadTextures(): void {
-    // 加载雨滴纹理
-    this.textureLoader.load(
-      '/images/rain.png',
-      (texture) => {
-        this.rainTexture = texture;
-        console.log('🌧️ 雨滴纹理加载成功');
-      },
-      undefined,
-      (error) => {
-        console.warn('⚠️ 雨滴纹理加载失败:', error);
-      }
-    );
-    
-    // 加载雪花纹理
-    this.textureLoader.load(
-      '/images/snow.png',
-      (texture) => {
-        this.snowTexture = texture;
-        console.log('❄️ 雪花纹理加载成功');
-      },
-      undefined,
-      (error) => {
-        console.warn('⚠️ 雪花纹理加载失败:', error);
-      }
-    );
-  }
-
-  /**
-   * 更新天气配置
-   * 根据新的配置参数更新天气效果
-   * @param config - 新的天气配置对象
-   * @author Cerror
-   * @since 2025-09-01
-   */
   updateConfig(config: WeatherConfig): void {
-    this.weatherConfig = { ...config };
-    this.applyWeatherEffects();
-  }
-
-  /**
-   * 应用天气效果到场景
-   * 根据当前配置应用所有天气效果（雾、雨、雪）
-   * @author Cerror
-   * @since 2025-09-01
-   */
-  private applyWeatherEffects(): void {
+    this.weatherConfig = {
+      fog: { ...config.fog },
+      rain: { ...config.rain },
+      snow: { ...config.snow },
+    };
     this.applyFogEffect();
     this.applyRainEffect();
     this.applySnowEffect();
   }
 
-  /**
-   * 应用雾效果
-   * 根据雾配置创建线性雾或指数雾效果
-   * @author Cerror
-   * @since 2025-09-01
-   */
+  /* ---------------- 1. 大气雾效果 ---------------- */
   private applyFogEffect(): void {
     const fogConfig = this.weatherConfig.fog;
-    
     if (fogConfig.enabled) {
-      const color = new Color(fogConfig.color);
-      
+      const color = new Color(fogConfig.color || '#181c26');
       if (fogConfig.type === 'Linear') {
-        // Three.js 线性雾：Fog(color, near, far)
-        // 在 near 距离内完全可见，far 距离外完全不可见
-        this.scene.fog = new Fog(color, fogConfig.near, fogConfig.far);
-        console.log('🌫️ 线性雾已启用:', { color: fogConfig.color, near: fogConfig.near, far: fogConfig.far });
+        this.scene.fog = new Fog(color, fogConfig.near, Math.max(fogConfig.near + 2, fogConfig.far));
       } else {
-        // Three.js 指数雾：FogExp2(color, density)
-        // 使用配置的密度值，密度越大雾越浓
         this.scene.fog = new FogExp2(color, fogConfig.density);
-        console.log('🌫️ 指数雾已启用:', { color: fogConfig.color, density: fogConfig.density });
       }
     } else {
       this.scene.fog = null;
-      console.log('🌫️ 雾效果已禁用');
     }
   }
 
-  /**
-   * 应用雨效果
-   */
+  /* ---------------- 2. 真实 3D 倾斜雨丝 + 地面涟漪 ---------------- */
   private applyRainEffect(): void {
-    const rainConfig = this.weatherConfig.rain;
-    
-    if (rainConfig.enabled) {
-      // 检查是否需要重新创建粒子（粒子数量改变）
-      const needRecreate = !this.rainParticles || 
-        (this.rainGeometry && this.rainGeometry.attributes.position.count !== rainConfig.particleCount);
-      
-      if (needRecreate) {
-        this.removeRainParticles();
-        this.createRainParticles();
-      } else if (this.rainParticles) {
-        this.updateRainParticles();
+    const rain = this.weatherConfig.rain;
+    if (rain.enabled) {
+      const targetCount = Math.max(200, Math.min(5000, Math.round(rain.particleCount || 1800)));
+      const currentCount = this.rainSpeeds ? this.rainSpeeds.length : 0;
+      if (!this.rainLines || currentCount !== targetCount) {
+        this.removeRainEffects();
+        this.createRainEffects(targetCount);
+      } else if (this.rainMaterial && this.rippleMaterial) {
+        this.rainMaterial.color.set(rain.color || '#93c5fd');
+        this.rainMaterial.opacity = rain.opacity;
+        this.rainMaterial.needsUpdate = true;
+        this.rippleMaterial.color.set(rain.color || '#93c5fd');
+        this.rippleMaterial.opacity = Math.min(0.45, rain.opacity * 0.65);
+        this.rippleMaterial.needsUpdate = true;
       }
     } else {
-      this.removeRainParticles();
+      this.removeRainEffects();
     }
   }
 
-  /**
-   * 创建雨粒子系统
-   * 根据配置创建指定数量的雨粒子并添加到场景中，使用纹理贴图
-   * @author Cerror
-   * @since 2025-09-01
-   */
-  private createRainParticles(): void {
-    const rainConfig = this.weatherConfig.rain;
-    const particleCount = rainConfig.particleCount;
-    const positions = new Float32Array(particleCount * 3);
-    
-    // 随机分布粒子位置
-    for (let i = 0; i < particleCount * 3; i += 3) {
-      positions[i] = (Math.random() - 0.5) * 100;     // x
-      positions[i + 1] = Math.random() * 100;        // y
-      positions[i + 2] = (Math.random() - 0.5) * 100; // z
+  private createRainEffects(count: number): void {
+    const rain = this.weatherConfig.rain;
+    const positions = new Float32Array(count * 2 * 3);
+    const colors = new Float32Array(count * 2 * 3);
+    const speeds = new Float32Array(count);
+
+    const streakLen = Math.max(0.2, (rain.size || 0.55) * 1.15);
+    const slantRad = MathUtils.degToRad(Math.max(-45, Math.min(45, rain.arc || 12)));
+    const dx = Math.sin(slantRad) * streakLen;
+    const dy = Math.cos(slantRad) * streakLen;
+
+    for (let i = 0; i < count; i++) {
+      const x = (Math.random() - 0.5) * RAIN_SPAN;
+      const y = Math.random() * RAIN_HEIGHT;
+      const z = (Math.random() - 0.5) * RAIN_SPAN;
+      speeds[i] = 0.78 + Math.random() * 0.48;
+
+      const base = i * 6;
+      // 雨丝顶部（柔和微暗）
+      positions[base] = x - dx;
+      positions[base + 1] = y + dy;
+      positions[base + 2] = z;
+      // 雨丝尾部（明亮雨滴）
+      positions[base + 3] = x;
+      positions[base + 4] = y;
+      positions[base + 5] = z;
+
+      colors[base] = 0.25;
+      colors[base + 1] = 0.35;
+      colors[base + 2] = 0.45;
+      colors[base + 3] = 1.0;
+      colors[base + 4] = 1.0;
+      colors[base + 5] = 1.0;
     }
-    
+
+    this.rainSpeeds = speeds;
     this.rainGeometry = new BufferGeometry();
     this.rainGeometry.setAttribute('position', new BufferAttribute(positions, 3));
-    
-    this.rainMaterial = new PointsMaterial({
-      color: new Color(rainConfig.color),
-      size: rainConfig.size,
+    this.rainGeometry.setAttribute('color', new BufferAttribute(colors, 3));
+
+    this.rainMaterial = new LineBasicMaterial({
+      color: new Color(rain.color || '#93c5fd'),
+      vertexColors: true,
       transparent: true,
-      opacity: rainConfig.opacity,
-      vertexColors: false,
+      opacity: rain.opacity,
       blending: AdditiveBlending,
       depthWrite: false,
-      fog: false,  // 雨粒子不受雾影响
-      map: this.rainTexture, // 使用雨滴纹理
-      alphaTest: 0.1 // 只渲染不透明的像素
     });
-    
-    this.rainParticles = new Points(this.rainGeometry, this.rainMaterial);
-    this.scene.add(this.rainParticles);
-    console.log(`🌧️ 雨粒子已创建 (${particleCount}个粒子)` + (this.rainTexture ? ' - 使用纹理贴图' : ' - 使用纯色'));
+
+    this.rainLines = new LineSegments(this.rainGeometry, this.rainMaterial);
+    this.rainLines.name = '__weather_rain';
+    this.scene.add(this.rainLines);
+
+    // 创建地面雨滴水花涟漪
+    this.rippleState = Array.from({ length: RIPPLE_COUNT }, () => ({
+      x: (Math.random() - 0.5) * 18,
+      z: (Math.random() - 0.5) * 18,
+      age: Math.random() * 0.75,
+      maxAge: 0.45 + Math.random() * 0.45,
+      maxRadius: 0.14 + Math.random() * 0.24,
+    }));
+
+    const ripplePositions = new Float32Array(RIPPLE_COUNT * RIPPLE_SEGMENTS * 2 * 3);
+    this.rippleGeometry = new BufferGeometry();
+    this.rippleGeometry.setAttribute('position', new BufferAttribute(ripplePositions, 3));
+    this.rippleMaterial = new LineBasicMaterial({
+      color: new Color(rain.color || '#93c5fd'),
+      transparent: true,
+      opacity: Math.min(0.45, rain.opacity * 0.65),
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.rippleLines = new LineSegments(this.rippleGeometry, this.rippleMaterial);
+    this.rippleLines.name = '__weather_rain_ripples';
+    this.scene.add(this.rippleLines);
   }
 
-  /**
-   * 更新雨粒子
-   */
-  private updateRainParticles(): void {
-    if (!this.rainParticles || !this.rainMaterial) return;
-    
-    const rainConfig = this.weatherConfig.rain;
-    
-    this.rainMaterial.color = new Color(rainConfig.color);
-    this.rainMaterial.size = rainConfig.size;
-    this.rainMaterial.opacity = rainConfig.opacity;
-    this.rainMaterial.needsUpdate = true;
+  private removeRainEffects(): void {
+    if (this.rainLines) {
+      this.scene.remove(this.rainLines);
+      this.rainLines = null;
+    }
+    this.rainGeometry?.dispose();
+    this.rainGeometry = null;
+    this.rainMaterial?.dispose();
+    this.rainMaterial = null;
+    this.rainSpeeds = null;
+
+    if (this.rippleLines) {
+      this.scene.remove(this.rippleLines);
+      this.rippleLines = null;
+    }
+    this.rippleGeometry?.dispose();
+    this.rippleGeometry = null;
+    this.rippleMaterial?.dispose();
+    this.rippleMaterial = null;
+    this.rippleState = [];
   }
 
-  /**
-   * 移除雨粒子
-   */
-  private removeRainParticles(): void {
-    if (this.rainParticles) {
-      this.scene.remove(this.rainParticles);
-      this.rainParticles = null;
-    }
-    if (this.rainGeometry) {
-      this.rainGeometry.dispose();
-      this.rainGeometry = null;
-    }
-    if (this.rainMaterial) {
-      this.rainMaterial.dispose();
-      this.rainMaterial = null;
-    }
-  }
-
-  /**
-   * 应用雪效果
-   */
+  /* ---------------- 3. 多层柔焦飘雪 ---------------- */
   private applySnowEffect(): void {
-    const snowConfig = this.weatherConfig.snow;
-    
-    if (snowConfig.enabled) {
-      // 检查是否需要重新创建粒子（粒子数量改变）
-      const needRecreate = !this.snowParticles || 
-        (this.snowGeometry && this.snowGeometry.attributes.position.count !== snowConfig.particleCount);
-      
-      if (needRecreate) {
+    const snow = this.weatherConfig.snow;
+    if (snow.enabled) {
+      const targetCount = Math.max(200, Math.min(4500, Math.round(snow.particleCount || 1600)));
+      const currentCount = this.snowMeta ? this.snowMeta.length / 3 : 0;
+      if (!this.snowParticles || currentCount !== targetCount) {
         this.removeSnowParticles();
-        this.createSnowParticles();
-      } else if (this.snowParticles) {
-        this.updateSnowParticles();
+        this.createSnowParticles(targetCount);
+      } else if (this.snowMaterial) {
+        this.snowMaterial.color.set(snow.color || '#eef6ff');
+        this.snowMaterial.size = Math.max(0.05, snow.size || 0.24);
+        this.snowMaterial.opacity = snow.opacity;
+        this.snowMaterial.needsUpdate = true;
       }
     } else {
       this.removeSnowParticles();
     }
   }
 
-  /**
-   * 创建雪粒子系统
-   * 根据配置创建指定数量的雪粒子并添加到场景中，使用纹理贴图
-   * @author Cerror
-   * @since 2025-09-01
-   */
-  private createSnowParticles(): void {
-    const snowConfig = this.weatherConfig.snow;
-    const particleCount = snowConfig.particleCount;
-    const positions = new Float32Array(particleCount * 3);
-    const sizes = new Float32Array(particleCount);
-    
-    // 随机分布粒子位置和大小
-    for (let i = 0; i < particleCount * 3; i += 3) {
-      positions[i] = (Math.random() - 0.5) * 100;     // x
-      positions[i + 1] = Math.random() * 100;        // y
-      positions[i + 2] = (Math.random() - 0.5) * 100; // z
-      sizes[i / 3] = Math.random() * 2 + 1;         // 随机大小
+  private createSnowParticles(count: number): void {
+    const snow = this.weatherConfig.snow;
+    const positions = new Float32Array(count * 3);
+    const meta = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * SNOW_SPAN;
+      positions[i * 3 + 1] = Math.random() * SNOW_HEIGHT;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * SNOW_SPAN;
+
+      meta[i * 3] = Math.random() * Math.PI * 2; // 飘动相位
+      meta[i * 3 + 1] = 0.65 + Math.random() * 0.7; // 独立下落倍率
+      meta[i * 3 + 2] = 0.35 + Math.random() * 0.9; // 独立风力摆幅
     }
-    
+
+    this.snowMeta = meta;
     this.snowGeometry = new BufferGeometry();
     this.snowGeometry.setAttribute('position', new BufferAttribute(positions, 3));
-    this.snowGeometry.setAttribute('size', new BufferAttribute(sizes, 1));
-    
+
     this.snowMaterial = new PointsMaterial({
-      color: new Color(snowConfig.color || '#ffffff'),
-      size: snowConfig.size,
+      color: new Color(snow.color || '#eef6ff'),
+      size: Math.max(0.05, snow.size || 0.24),
       transparent: true,
-      opacity: snowConfig.opacity,
-      vertexColors: false,
+      opacity: snow.opacity,
       blending: AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
-      fog: false,  // 雪粒子不受雾影响
-      map: this.snowTexture, // 使用雪花纹理
-      alphaTest: 0.1 // 只渲染不透明的像素
+      map: this.snowTexture,
     });
-    
+
     this.snowParticles = new Points(this.snowGeometry, this.snowMaterial);
+    this.snowParticles.name = '__weather_snow';
     this.scene.add(this.snowParticles);
-    console.log(`❄️ 雪粒子已创建 (${particleCount}个粒子)` + (this.snowTexture ? ' - 使用纹理贴图' : ' - 使用纯色'));
   }
 
-  /**
-   * 更新雪粒子
-   */
-  private updateSnowParticles(): void {
-    if (!this.snowParticles || !this.snowMaterial) return;
-    
-    const snowConfig = this.weatherConfig.snow;
-    
-    this.snowMaterial.color = new Color(snowConfig.color || '#ffffff');
-    this.snowMaterial.size = snowConfig.size;
-    this.snowMaterial.opacity = snowConfig.opacity;
-    this.snowMaterial.needsUpdate = true;
-  }
-
-  /**
-   * 移除雪粒子
-   */
   private removeSnowParticles(): void {
     if (this.snowParticles) {
       this.scene.remove(this.snowParticles);
       this.snowParticles = null;
     }
-    if (this.snowGeometry) {
-      this.snowGeometry.dispose();
-      this.snowGeometry = null;
-    }
-    if (this.snowMaterial) {
-      this.snowMaterial.dispose();
-      this.snowMaterial = null;
-    }
+    this.snowGeometry?.dispose();
+    this.snowGeometry = null;
+    this.snowMaterial?.dispose();
+    this.snowMaterial = null;
+    this.snowMeta = null;
   }
 
-  /**
-   * 动画循环
-   */
+  /* ---------------- 动画更新循环 ---------------- */
   private animate(): void {
-    const deltaTime = this.clock.getDelta();
-    
-    // 更新雨粒子动画
-    if (this.rainParticles && this.rainGeometry && this.weatherConfig.rain.enabled) {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.elapsed += dt;
+
+    // 1. 更新 3D 雨丝与水花涟漪
+    if (this.rainLines && this.rainGeometry && this.rainSpeeds && this.weatherConfig.rain.enabled) {
+      const rain = this.weatherConfig.rain;
       const positions = this.rainGeometry.attributes.position.array as Float32Array;
-      const speed = this.weatherConfig.rain.speed;
-      const arc = (this.weatherConfig.rain.arc * Math.PI) / 180; // 转换为弧度
-      
-      for (let i = 0; i < positions.length; i += 3) {
-        // 垂直下落
-        positions[i + 1] -= speed * 10 * deltaTime;
-        
-        // 水平移动（模拟弧度）
-        positions[i] += Math.sin(arc) * speed * 2 * deltaTime;
-        
-        // 重置到底部
-        if (positions[i + 1] < 0) {
-          positions[i + 1] = 100;
-          positions[i] = (Math.random() - 0.5) * 100;
+      const fallBase = Math.max(6, (rain.speed || 1.0) * 24);
+      const streakLen = Math.max(0.2, (rain.size || 0.55) * 1.15);
+      const slantRad = MathUtils.degToRad(Math.max(-45, Math.min(45, rain.arc || 12)));
+      const sinA = Math.sin(slantRad);
+      const cosA = Math.cos(slantRad);
+      const dx = sinA * streakLen;
+      const dy = cosA * streakLen;
+
+      for (let i = 0; i < this.rainSpeeds.length; i++) {
+        const base = i * 6;
+        const v = fallBase * this.rainSpeeds[i] * dt;
+        let x = positions[base + 3] + sinA * v;
+        let y = positions[base + 4] - cosA * v;
+        let z = positions[base + 5];
+
+        if (y < 0) {
+          y = RAIN_HEIGHT + Math.random() * 2;
+          x = (Math.random() - 0.5) * RAIN_SPAN;
+          z = (Math.random() - 0.5) * RAIN_SPAN;
+        } else if (x > RAIN_SPAN * 0.5) {
+          x -= RAIN_SPAN;
+        } else if (x < -RAIN_SPAN * 0.5) {
+          x += RAIN_SPAN;
         }
+
+        positions[base] = x - dx;
+        positions[base + 1] = y + dy;
+        positions[base + 2] = z;
+        positions[base + 3] = x;
+        positions[base + 4] = y;
+        positions[base + 5] = z;
       }
       this.rainGeometry.attributes.position.needsUpdate = true;
+
+      // 更新地面水花涟漪
+      if (this.rippleGeometry) {
+        const rPos = this.rippleGeometry.attributes.position.array as Float32Array;
+        let ptr = 0;
+        for (const r of this.rippleState) {
+          r.age += dt * Math.max(0.5, rain.speed || 1);
+          if (r.age >= r.maxAge) {
+            r.age = 0;
+            r.x = (Math.random() - 0.5) * 18;
+            r.z = (Math.random() - 0.5) * 18;
+            r.maxRadius = 0.14 + Math.random() * 0.24;
+          }
+          const t = r.age / r.maxAge;
+          const rad = Math.max(0.01, t * r.maxRadius);
+          for (let s = 0; s < RIPPLE_SEGMENTS; s++) {
+            const a0 = (s / RIPPLE_SEGMENTS) * Math.PI * 2;
+            const a1 = ((s + 1) / RIPPLE_SEGMENTS) * Math.PI * 2;
+            rPos[ptr++] = r.x + Math.cos(a0) * rad;
+            rPos[ptr++] = 0.025;
+            rPos[ptr++] = r.z + Math.sin(a0) * rad;
+            rPos[ptr++] = r.x + Math.cos(a1) * rad;
+            rPos[ptr++] = 0.025;
+            rPos[ptr++] = r.z + Math.sin(a1) * rad;
+          }
+        }
+        this.rippleGeometry.attributes.position.needsUpdate = true;
+      }
     }
-    
-    // 更新雪粒子动画
-    if (this.snowParticles && this.snowGeometry && this.weatherConfig.snow.enabled) {
+
+    // 2. 更新柔焦飘雪
+    if (this.snowParticles && this.snowGeometry && this.snowMeta && this.weatherConfig.snow.enabled) {
+      const snow = this.weatherConfig.snow;
       const positions = this.snowGeometry.attributes.position.array as Float32Array;
-      const speed = this.weatherConfig.snow.speed;
-      const density = this.weatherConfig.snow.density;
-      
-      for (let i = 0; i < positions.length; i += 3) {
-        // 缓慢下落
-        positions[i + 1] -= speed * 2 * deltaTime;
-        
-        // 左右飘动
-        positions[i] += Math.sin(Date.now() * 0.001 + i) * density * deltaTime;
-        
-        // 重置到底部
-        if (positions[i + 1] < 0) {
-          positions[i + 1] = 100;
-          positions[i] = (Math.random() - 0.5) * 100;
+      const count = this.snowMeta.length / 3;
+      const baseFall = Math.max(0.4, (snow.speed || 0.7) * 1.9);
+      const windSwirl = snow.density ?? 0.9;
+
+      for (let i = 0; i < count; i++) {
+        const idx = i * 3;
+        const phase = this.snowMeta[idx];
+        const mult = this.snowMeta[idx + 1];
+        const amp = this.snowMeta[idx + 2];
+
+        positions[idx + 1] -= baseFall * mult * dt;
+        positions[idx] += Math.sin(this.elapsed * 0.9 + phase) * amp * windSwirl * 0.75 * dt;
+        positions[idx + 2] += Math.cos(this.elapsed * 0.75 + phase * 1.3) * amp * windSwirl * 0.55 * dt;
+
+        if (positions[idx + 1] < 0) {
+          positions[idx + 1] = SNOW_HEIGHT;
+          positions[idx] = (Math.random() - 0.5) * SNOW_SPAN;
+          positions[idx + 2] = (Math.random() - 0.5) * SNOW_SPAN;
         }
       }
       this.snowGeometry.attributes.position.needsUpdate = true;
     }
-    
+
     this.animationId = requestAnimationFrame(() => this.animate());
   }
 
-  /**
-   * 开始动画
-   */
   startAnimation(): void {
     if (!this.animationId) {
       this.clock.start();
@@ -399,9 +415,6 @@ export class WeatherManager {
     }
   }
 
-  /**
-   * 停止动画
-   */
   stopAnimation(): void {
     if (this.animationId) {
       cancelAnimationFrame(this.animationId);
@@ -409,23 +422,12 @@ export class WeatherManager {
     }
   }
 
-  /**
-   * 销毁管理器
-   */
   destroy(): void {
     this.stopAnimation();
-    this.removeRainParticles();
+    this.removeRainEffects();
     this.removeSnowParticles();
     this.scene.fog = null;
-    
-    // 销毁纹理
-    if (this.rainTexture) {
-      this.rainTexture.dispose();
-      this.rainTexture = null;
-    }
-    if (this.snowTexture) {
-      this.snowTexture.dispose();
-      this.snowTexture = null;
-    }
+    this.snowTexture?.dispose();
+    this.snowTexture = null;
   }
 }

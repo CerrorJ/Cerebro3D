@@ -1,9 +1,13 @@
 /**
- * 光照设置组件 - 使用 Redux 配置，并支持 3D 灯光可视化辅助器（Light Helpers）
+ * 物理级光照渲染组件（SceneLighting）
+ * - 支持抗阴影粉刺（bias / normalBias / radius）与 2048px 柔和阴影
+ * - 修复 SpotLight target 未挂载到场景图导致照射方向不生效的问题
+ * - 支持 3D 灯光可视化辅助器（Light Helpers）
  */
 
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useRef, useEffect } from 'react';
 import { Line } from '@react-three/drei';
+import * as THREE from 'three';
 import { useAppSelector } from '@/store';
 
 export interface SceneLightingProps {
@@ -15,6 +19,26 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
   const showLightHelper = useAppSelector(
     (state) => state.scene.sceneConfig.helpers.enabled && state.scene.sceneConfig.helpers.lightHelper
   );
+
+  const spotTargetRef = useRef<THREE.Object3D | null>(null);
+  const spotLightRef = useRef<THREE.SpotLight | null>(null);
+
+  useEffect(() => {
+    if (spotLightRef.current && spotTargetRef.current) {
+      spotTargetRef.current.position.set(
+        lightingConfig.spot.target.x,
+        lightingConfig.spot.target.y,
+        lightingConfig.spot.target.z
+      );
+      spotLightRef.current.target = spotTargetRef.current;
+      spotLightRef.current.target.updateMatrixWorld();
+    }
+  }, [
+    lightingConfig.spot.enabled,
+    lightingConfig.spot.target.x,
+    lightingConfig.spot.target.y,
+    lightingConfig.spot.target.z,
+  ]);
 
   const ambientLightElement = useMemo(() => {
     if (!lightingConfig.ambient.enabled) return null;
@@ -49,7 +73,11 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
             lightingConfig.directional.shadowMapSize,
             lightingConfig.directional.shadowMapSize,
           ]}
-          shadow-camera-far={50}
+          shadow-bias={-0.00035}
+          shadow-normalBias={0.025}
+          shadow-radius={3}
+          shadow-camera-near={0.5}
+          shadow-camera-far={45}
           shadow-camera-left={-12}
           shadow-camera-right={12}
           shadow-camera-top={12}
@@ -126,6 +154,8 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
           distance={lightingConfig.point.distance}
           decay={lightingConfig.point.decay}
           castShadow={lightingConfig.point.castShadow}
+          shadow-bias={-0.0005}
+          shadow-normalBias={0.02}
           shadow-mapSize={[lightingConfig.point.shadowMapSize, lightingConfig.point.shadowMapSize]}
         />
         {showLightHelper && (
@@ -150,61 +180,16 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
     showLightHelper,
   ]);
 
-  const spotLightElement = useMemo(() => {
-    if (!lightingConfig.spot.enabled) return null;
-    const pos: [number, number, number] = [
-      lightingConfig.spot.position.x,
-      lightingConfig.spot.position.y,
-      lightingConfig.spot.position.z,
-    ];
-    const target: [number, number, number] = [
-      lightingConfig.spot.target.x,
-      lightingConfig.spot.target.y,
-      lightingConfig.spot.target.z,
-    ];
-    return (
-      <group key="spot">
-        <spotLight
-          color={lightingConfig.spot.color}
-          intensity={lightingConfig.spot.intensity}
-          position={pos}
-          target-position={target}
-          angle={lightingConfig.spot.angle}
-          penumbra={lightingConfig.spot.penumbra}
-          distance={lightingConfig.spot.distance}
-          decay={lightingConfig.spot.decay}
-          castShadow={lightingConfig.spot.castShadow}
-          shadow-mapSize={[lightingConfig.spot.shadowMapSize, lightingConfig.spot.shadowMapSize]}
-        />
-        {showLightHelper && (
-          <group name="__light_helper_spot">
-            <mesh position={pos}>
-              <coneGeometry args={[0.26, 0.45, 12]} />
-              <meshBasicMaterial color={lightingConfig.spot.color} wireframe />
-            </mesh>
-            <Line points={[pos, target]} color={lightingConfig.spot.color} lineWidth={1} />
-          </group>
-        )}
-      </group>
-    );
-  }, [
-    lightingConfig.spot.enabled,
-    lightingConfig.spot.color,
-    lightingConfig.spot.intensity,
+  const spotPos: [number, number, number] = [
     lightingConfig.spot.position.x,
     lightingConfig.spot.position.y,
     lightingConfig.spot.position.z,
+  ];
+  const spotTargetPos: [number, number, number] = [
     lightingConfig.spot.target.x,
     lightingConfig.spot.target.y,
     lightingConfig.spot.target.z,
-    lightingConfig.spot.angle,
-    lightingConfig.spot.penumbra,
-    lightingConfig.spot.distance,
-    lightingConfig.spot.decay,
-    lightingConfig.spot.castShadow,
-    lightingConfig.spot.shadowMapSize,
-    showLightHelper,
-  ]);
+  ];
 
   return (
     <>
@@ -212,7 +197,42 @@ const SceneLighting: React.FC<SceneLightingProps> = memo(() => {
       {directionalLightElement}
       {hemisphereLightElement}
       {pointLightElement}
-      {spotLightElement}
+      {lightingConfig.spot.enabled && (
+        <group key="spot">
+          <object3D ref={spotTargetRef} position={spotTargetPos} />
+          <spotLight
+            ref={spotLightRef}
+            color={lightingConfig.spot.color}
+            intensity={lightingConfig.spot.intensity}
+            position={spotPos}
+            angle={lightingConfig.spot.angle}
+            penumbra={lightingConfig.spot.penumbra}
+            distance={lightingConfig.spot.distance}
+            decay={lightingConfig.spot.decay}
+            castShadow={lightingConfig.spot.castShadow}
+            shadow-bias={-0.0004}
+            shadow-normalBias={0.025}
+            shadow-radius={3}
+            shadow-mapSize={[lightingConfig.spot.shadowMapSize, lightingConfig.spot.shadowMapSize]}
+          />
+          {showLightHelper && (
+            <group name="__light_helper_spot">
+              <mesh position={spotPos}>
+                <coneGeometry args={[0.3, 0.55, 12, 1, true]} />
+                <meshBasicMaterial color={lightingConfig.spot.color} wireframe />
+              </mesh>
+              <Line
+                points={[spotPos, spotTargetPos]}
+                color={lightingConfig.spot.color}
+                lineWidth={1}
+                dashed
+                dashSize={0.3}
+                gapSize={0.2}
+              />
+            </group>
+          )}
+        </group>
+      )}
     </>
   );
 });

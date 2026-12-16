@@ -1,159 +1,117 @@
-import React, { useCallback } from 'react';
-import { Switch, Radio, Input, Collapse } from 'antd';
-import { 
-  CloudOutlined,
-  CloudDownloadOutlined,
-  StarOutlined 
-} from '@ant-design/icons';
-import './styles/WeatherConfigPanel.scss';
-import { useRecord } from '@/hooks/common/useRecord';
-import { RSlider } from '@/components/common/recordable';
-import { useSelector, useDispatch } from 'react-redux';
-import { updateWeatherConfig } from '@/store/slices/sceneSlice';
-import type { RootState } from '@/store';
-
 /**
- * 天气配置面板组件
- * 提供雾、雨、雪三种天气效果的详细配置选项
- * @author Cerror
- * @since 2025-06-26
+ * 氛围与天气配置面板（WeatherConfigPanel）
+ * 重构：4 套一键天气氛围预设 + 真实 3D 倾斜雨丝 + 多层柔焦飘雪 + 大气雾气控制
  */
+
+import React from 'react';
+import { Collapse, Switch, Slider, Select, ColorPicker, Button } from 'antd';
+import {
+  CloudOutlined,
+  ThunderboltOutlined,
+  StarOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
+import { useAppDispatch, useAppSelector } from '@/store';
+import { updateWeatherConfig } from '@/store/slices/sceneSlice';
+import {
+  DEFAULT_WEATHER_CONFIG,
+  STUDIO_WEATHER_PRESETS,
+} from './constants/WeatherConfig.constants';
+import type { WeatherConfig } from './types/WeatherConfig.types';
+import './styles/WeatherConfigPanel.scss';
+
 const WeatherConfigPanel: React.FC = () => {
-  // 记录器
-  const record = useRecord('天气');
-  
-  // 从Redux获取天气配置
-  const config = useSelector((state: RootState) => state.scene.weatherConfig);
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
+  const config = useAppSelector((state) => state.scene.weatherConfig);
 
-  // 雾配置更新处理函数
-  const handleFogConfigChange = useCallback((updates: Partial<import('./types/WeatherConfig.types').FogConfig>) => {
-    record(`雾 ${Object.keys(updates).join(',')} 修改`);
-    dispatch(updateWeatherConfig({ fog: { ...config.fog, ...updates } }));
-  }, [config.fog, dispatch, record]);
+  const patchWeather = (patch: Partial<WeatherConfig>) => {
+    dispatch(updateWeatherConfig({ ...config, ...patch }));
+  };
 
-  // 雨配置更新处理函数
-  const handleRainConfigChange = useCallback((updates: Partial<import('./types/WeatherConfig.types').RainConfig>) => {
-    record(`雨 ${Object.keys(updates).join(',')} 修改`);
-    dispatch(updateWeatherConfig({ rain: { ...config.rain, ...updates } }));
-  }, [config.rain, dispatch, record]);
-
-  // 雪配置更新处理函数
-  const handleSnowConfigChange = useCallback((updates: Partial<import('./types/WeatherConfig.types').SnowConfig>) => {
-    record(`雪 ${Object.keys(updates).join(',')} 修改`);
-    dispatch(updateWeatherConfig({ snow: { ...config.snow, ...updates } }));
-  }, [config.snow, dispatch, record]);
-
-  // 折叠面板配置
-  const collapseItems = [
+  const items = [
     {
       key: 'fog',
       label: (
         <div className="panel-header">
           <CloudOutlined className="panel-icon" />
-          <span>雾</span>
+          <span>大气景深雾 (Atmosphere Fog)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={config.fog.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => patchWeather({ fog: { ...config.fog, enabled } })}
+        />
+      ),
       children: (
-        <div className="config-section">
-          {/* 启用开关 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">启用</span>
-              <Switch
-                size="small"
-                checked={config.fog.enabled}
-                onChange={(enabled) => handleFogConfigChange({ enabled })}
-                className="config-switch"
-              />
-            </div>
-          </div>
-
-          {/* 雾类型选择 */}
-          <div className="config-item">
-            <span className="config-label">类型</span>
-            <Radio.Group
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>衰减模型</span>
+            <Select
+              size="small"
+              style={{ width: 126 }}
               value={config.fog.type}
-              onChange={(e) => handleFogConfigChange({ type: e.target.value })}
-              className="config-radio-group"
-            >
-              <Radio value="Linear">Linear</Radio>
-              <Radio value="Exponential">Exponential</Radio>
-            </Radio.Group>
-          </div>
-
-          {/* 雾颜色 */}
-          <div className="config-item">
-            <span className="config-label">颜色</span>
-            <Input
-              type="color"
-              value={config.fog.color}
-              onChange={(e) => handleFogConfigChange({ color: e.target.value })}
-              className="config-color-input"
+              onChange={(type) => patchWeather({ fog: { ...config.fog, type } })}
+              options={[
+                { value: 'Exponential', label: '指数大气雾 (自然)' },
+                { value: 'Linear', label: '线性距离雾' },
+              ]}
             />
           </div>
-
-          {/* 近点距离（仅线性雾显示） */}
-          {config.fog.type === 'Linear' && (
-            <div className="config-item">
-              <div className="config-row">
-                <span className="config-label">近点</span>
-                <span className="config-value">{config.fog.near}</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>雾气颜色</span>
+            <ColorPicker
+              size="small"
+              showText
+              value={config.fog.color}
+              onChange={(c) => patchWeather({ fog: { ...config.fog, color: c.toHexString() } })}
+            />
+          </div>
+          {config.fog.type === 'Exponential' ? (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                <span style={{ color: 'var(--studio-text-secondary)' }}>雾气浓度</span>
+                <span className="tabular-nums">{config.fog.density.toFixed(3)}</span>
               </div>
-              <RSlider
-                record={record}
-                field="fog.near"
-                min={0}
-                max={10}
-                step={0.1}
-                value={config.fog.near}
-                onChange={(value) => handleFogConfigChange({ near: value })}
-                onChangeComplete={(value) => handleFogConfigChange({ near: value })}
-                className="config-slider"
-              />
-            </div>
-          )}
-
-          {/* 远点距离（仅线性雾显示） */}
-          {config.fog.type === 'Linear' && (
-            <div className="config-item">
-              <div className="config-row">
-                <span className="config-label">远点</span>
-                <span className="config-value">{config.fog.far}</span>
-              </div>
-              <RSlider
-                record={record}
-                field="fog.far"
-                min={1}
-                max={100}
-                step={1}
-                value={config.fog.far}
-                onChange={(value) => handleFogConfigChange({ far: value })}
-                onChangeComplete={(value) => handleFogConfigChange({ far: value })}
-                className="config-slider"
-              />
-            </div>
-          )}
-
-          {/* 密度（仅指数雾显示） */}
-          {config.fog.type === 'Exponential' && (
-            <div className="config-item">
-              <div className="config-row">
-                <span className="config-label">密度</span>
-                <span className="config-value">{config.fog.density}</span>
-              </div>
-              <RSlider
-                record={record}
-                field="fog.density"
-                min={0.001}
-                max={0.1}
-                step={0.001}
+              <Slider
+                min={0.005}
+                max={0.14}
+                step={0.003}
                 value={config.fog.density}
-                onChange={(value) => handleFogConfigChange({ density: value })}
-                onChangeComplete={(value) => handleFogConfigChange({ density: value })}
-                className="config-slider"
+                onChange={(density) => patchWeather({ fog: { ...config.fog, density } })}
               />
             </div>
+          ) : (
+            <>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                  <span style={{ color: 'var(--studio-text-secondary)' }}>起雾距离 (Near)</span>
+                  <span className="tabular-nums">{config.fog.near} m</span>
+                </div>
+                <Slider
+                  min={1}
+                  max={25}
+                  step={0.5}
+                  value={config.fog.near}
+                  onChange={(near) => patchWeather({ fog: { ...config.fog, near } })}
+                />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                  <span style={{ color: 'var(--studio-text-secondary)' }}>最远消隐 (Far)</span>
+                  <span className="tabular-nums">{config.fog.far} m</span>
+                </div>
+                <Slider
+                  min={8}
+                  max={80}
+                  step={1}
+                  value={config.fog.far}
+                  onChange={(far) => patchWeather({ fog: { ...config.fog, far } })}
+                />
+              </div>
+            </>
           )}
         </div>
       ),
@@ -162,128 +120,92 @@ const WeatherConfigPanel: React.FC = () => {
       key: 'rain',
       label: (
         <div className="panel-header">
-          <CloudDownloadOutlined className="panel-icon" />
-          <span>雨</span>
+          <ThunderboltOutlined className="panel-icon" />
+          <span>3D 雨丝与地面涟漪 (Rain)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={config.rain.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => patchWeather({ rain: { ...config.rain, enabled } })}
+        />
+      ),
       children: (
-        <div className="config-section">
-          {/* 启用开关 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">启用</span>
-              <Switch
-                size="small"
-                checked={config.rain.enabled}
-                onChange={(enabled) => handleRainConfigChange({ enabled })}
-                className="config-switch"
-              />
-            </div>
-          </div>
-
-          {/* 速度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">速度</span>
-              <span className="config-value">{config.rain.speed}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="rain.speed"
-              min={0}
-              max={2}
-              step={0.1}
-              value={config.rain.speed}
-              onChange={(value) => handleRainConfigChange({ speed: value })}
-              onChangeComplete={(value) => handleRainConfigChange({ speed: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 颜色 */}
-          <div className="config-item">
-            <span className="config-label">颜色</span>
-            <Input
-              type="color"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>雨丝色泽</span>
+            <ColorPicker
+              size="small"
+              showText
               value={config.rain.color}
-              onChange={(e) => handleRainConfigChange({ color: e.target.value })}
-              className="config-color-input"
+              onChange={(c) => patchWeather({ rain: { ...config.rain, color: c.toHexString() } })}
             />
           </div>
-
-          {/* 大小 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">大小</span>
-              <span className="config-value">{config.rain.size}</span>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>雨量密度</span>
+              <span className="tabular-nums">{config.rain.particleCount} 条</span>
             </div>
-            <RSlider
-              record={record}
-              field="rain.size"
-              min={0.1}
-              max={2}
-              step={0.1}
-              value={config.rain.size}
-              onChange={(value) => handleRainConfigChange({ size: value })}
-              onChangeComplete={(value) => handleRainConfigChange({ size: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 弧度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">弧度</span>
-              <span className="config-value">{config.rain.arc}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="rain.arc"
-              min={0}
-              max={180}
-              step={1}
-              value={config.rain.arc}
-              onChange={(value) => handleRainConfigChange({ arc: value })}
-              onChangeComplete={(value) => handleRainConfigChange({ arc: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 透明度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">透明度</span>
-              <span className="config-value">{config.rain.opacity}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="rain.opacity"
-              min={0}
-              max={1}
-              step={0.1}
-              value={config.rain.opacity}
-              onChange={(value) => handleRainConfigChange({ opacity: value })}
-              onChangeComplete={(value) => handleRainConfigChange({ opacity: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 粒子数量 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">粒子数量</span>
-              <span className="config-value">{config.rain.particleCount}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="rain.particleCount"
-              min={100}
-              max={5000}
+            <Slider
+              min={300}
+              max={4000}
               step={100}
               value={config.rain.particleCount}
-              onChange={(value) => handleRainConfigChange({ particleCount: value })}
-              onChangeComplete={(value) => handleRainConfigChange({ particleCount: value })}
-              className="config-slider"
+              onChange={(particleCount) => patchWeather({ rain: { ...config.rain, particleCount } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>下落速度</span>
+              <span className="tabular-nums">{config.rain.speed.toFixed(2)}x</span>
+            </div>
+            <Slider
+              min={0.3}
+              max={2.2}
+              step={0.05}
+              value={config.rain.speed}
+              onChange={(speed) => patchWeather({ rain: { ...config.rain, speed } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>风向倾斜角</span>
+              <span className="tabular-nums">{config.rain.arc}°</span>
+            </div>
+            <Slider
+              min={-35}
+              max={35}
+              step={1}
+              value={Math.max(-35, Math.min(35, config.rain.arc))}
+              onChange={(arc) => patchWeather({ rain: { ...config.rain, arc } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>雨丝长度</span>
+              <span className="tabular-nums">{config.rain.size.toFixed(2)} m</span>
+            </div>
+            <Slider
+              min={0.2}
+              max={1.4}
+              step={0.05}
+              value={config.rain.size}
+              onChange={(size) => patchWeather({ rain: { ...config.rain, size } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>透明度</span>
+              <span className="tabular-nums">{Math.round(config.rain.opacity * 100)}%</span>
+            </div>
+            <Slider
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={config.rain.opacity}
+              onChange={(opacity) => patchWeather({ rain: { ...config.rain, opacity } })}
             />
           </div>
         </div>
@@ -294,127 +216,78 @@ const WeatherConfigPanel: React.FC = () => {
       label: (
         <div className="panel-header">
           <StarOutlined className="panel-icon" />
-          <span>雪</span>
+          <span>柔焦飘雪 (Bokeh Snow)</span>
         </div>
       ),
+      extra: (
+        <Switch
+          size="small"
+          checked={config.snow.enabled}
+          onClick={(_, e) => e.stopPropagation()}
+          onChange={(enabled) => patchWeather({ snow: { ...config.snow, enabled } })}
+        />
+      ),
       children: (
-        <div className="config-section">
-          {/* 启用开关 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">启用</span>
-              <Switch
-                size="small"
-                checked={config.snow.enabled}
-                onChange={(enabled) => handleSnowConfigChange({ enabled })}
-                className="config-switch"
-              />
-            </div>
-          </div>
-
-          {/* 速度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">速度</span>
-              <span className="config-value">{config.snow.speed}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="snow.speed"
-              min={0.1}
-              max={3}
-              step={0.1}
-              value={config.snow.speed}
-              onChange={(value) => handleSnowConfigChange({ speed: value })}
-              onChangeComplete={(value) => handleSnowConfigChange({ speed: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 密度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">密度</span>
-              <span className="config-value">{config.snow.density}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="snow.density"
-              min={0.1}
-              max={5}
-              step={0.1}
-              value={config.snow.density}
-              onChange={(value) => handleSnowConfigChange({ density: value })}
-              onChangeComplete={(value) => handleSnowConfigChange({ density: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 大小 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">大小</span>
-              <span className="config-value">{config.snow.size}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="snow.size"
-              min={0.1}
-              max={2}
-              step={0.1}
-              value={config.snow.size}
-              onChange={(value) => handleSnowConfigChange({ size: value })}
-              onChangeComplete={(value) => handleSnowConfigChange({ size: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 透明度 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">透明度</span>
-              <span className="config-value">{config.snow.opacity}</span>
-            </div>
-            <RSlider
-              record={record}
-              field="snow.opacity"
-              min={0}
-              max={1}
-              step={0.1}
-              value={config.snow.opacity}
-              onChange={(value) => handleSnowConfigChange({ opacity: value })}
-              onChangeComplete={(value) => handleSnowConfigChange({ opacity: value })}
-              className="config-slider"
-            />
-          </div>
-
-          {/* 颜色 */}
-          <div className="config-item">
-            <span className="config-label">颜色</span>
-            <Input
-              type="color"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>雪花颜色</span>
+            <ColorPicker
+              size="small"
+              showText
               value={config.snow.color}
-              onChange={(e) => handleSnowConfigChange({ color: e.target.value })}
-              className="config-color-input"
+              onChange={(c) => patchWeather({ snow: { ...config.snow, color: c.toHexString() } })}
             />
           </div>
-
-          {/* 粒子数量 */}
-          <div className="config-item">
-            <div className="config-row">
-              <span className="config-label">粒子数量</span>
-              <span className="config-value">{config.snow.particleCount}</span>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>雪花数量</span>
+              <span className="tabular-nums">{config.snow.particleCount} 片</span>
             </div>
-            <RSlider
-              record={record}
-              field="snow.particleCount"
-              min={100}
-              max={3000}
+            <Slider
+              min={300}
+              max={4000}
               step={100}
               value={config.snow.particleCount}
-              onChange={(value) => handleSnowConfigChange({ particleCount: value })}
-              onChangeComplete={(value) => handleSnowConfigChange({ particleCount: value })}
-              className="config-slider"
+              onChange={(particleCount) => patchWeather({ snow: { ...config.snow, particleCount } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>雪片尺寸</span>
+              <span className="tabular-nums">{config.snow.size.toFixed(2)}</span>
+            </div>
+            <Slider
+              min={0.08}
+              max={0.6}
+              step={0.02}
+              value={config.snow.size}
+              onChange={(size) => patchWeather({ snow: { ...config.snow, size } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>飘落速度</span>
+              <span className="tabular-nums">{config.snow.speed.toFixed(2)}x</span>
+            </div>
+            <Slider
+              min={0.2}
+              max={2.0}
+              step={0.05}
+              value={config.snow.speed}
+              onChange={(speed) => patchWeather({ snow: { ...config.snow, speed } })}
+            />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+              <span style={{ color: 'var(--studio-text-secondary)' }}>微风旋舞幅度</span>
+              <span className="tabular-nums">{config.snow.density.toFixed(2)}</span>
+            </div>
+            <Slider
+              min={0}
+              max={2.5}
+              step={0.1}
+              value={config.snow.density}
+              onChange={(density) => patchWeather({ snow: { ...config.snow, density } })}
             />
           </div>
         </div>
@@ -424,15 +297,61 @@ const WeatherConfigPanel: React.FC = () => {
 
   return (
     <div className="weather-config-panel">
-      <Collapse
-        items={collapseItems}
-        defaultActiveKey={['fog', 'rain', 'snow']}
-        ghost
-        size="small"
-        className="config-collapse"
-      />
+      <div className="material-quick-presets">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 8,
+          }}
+        >
+          <span className="presets-label" style={{ marginBottom: 0 }}>
+            大气氛围预设
+          </span>
+          <Button
+            type="text"
+            size="small"
+            icon={<ReloadOutlined />}
+            onClick={() => dispatch(updateWeatherConfig(DEFAULT_WEATHER_CONFIG))}
+            style={{ fontSize: 11, height: 22, padding: '0 4px' }}
+          >
+            重置
+          </Button>
+        </div>
+        <div className="hdri-preset-grid">
+          {STUDIO_WEATHER_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="hdri-preset-card"
+              title={p.subtitle}
+              onClick={() => dispatch(updateWeatherConfig(p.config))}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--studio-text)' }}>
+                  {p.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 10,
+                    color: 'var(--studio-text-muted)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {p.subtitle}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Collapse items={items} defaultActiveKey={['fog', 'rain', 'snow']} ghost />
     </div>
   );
 };
 
-export default WeatherConfigPanel; 
+export default WeatherConfigPanel;
