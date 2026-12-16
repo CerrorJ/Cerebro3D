@@ -587,12 +587,21 @@ const dstCol = new THREE.Color();
 }
 
 /**
- * 导出 Apple iOS Quick Look / AR 实景预览专用的 .usdz 文件
+ * 检测当前浏览器是否支持 Apple iOS Safari 原生 AR Quick Look 直唤
+ */
+export function supportsIOSQuickLookAR(): boolean {
+  if (typeof document === 'undefined') return false;
+  const anchor = document.createElement('a');
+  return Boolean(anchor.relList && typeof anchor.relList.supports === 'function' && anchor.relList.supports('ar'));
+}
+
+/**
+ * 唤起 Apple iOS AR Quick Look 实景预览（iPhone/iPad Safari 直接进入 AR 相机；桌面端/Android 自动下载 .usdz）
  */
 export async function exportSceneToUSDZ(
   scene3DService: Scene3DService,
   projectTitle: string
-): Promise<{ success: boolean; message: string }> {
+): Promise<{ success: boolean; message: string; launchedAR?: boolean }> {
   const objects = scene3DService.getAllObjects();
   const exportGroup = new THREE.Group();
 
@@ -609,10 +618,36 @@ export async function exportSceneToUSDZ(
     const exporter = new USDZExporter();
     const arraybuffer = await exporter.parse(exportGroup);
     const filename = `${sanitize(projectTitle)}_AR.usdz`;
-    downloadBlob(new Blob([arraybuffer], { type: 'application/octet-stream' }), filename);
+    const blob = new Blob([arraybuffer], { type: 'model/vnd.usdz+zip' });
+
+    if (supportsIOSQuickLookAR()) {
+      // Apple 官方 AR Quick Look 触发规范：<a rel="ar" href="blob:..."> 内部必须包含 <img>，且不加 download 属性
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.rel = 'ar';
+      anchor.href = url;
+      anchor.style.display = 'none';
+      const img = document.createElement('img');
+      img.alt = filename;
+      img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      anchor.appendChild(img);
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      // 保留 60 秒供系统 Quick Look 读取完整二进制后再释放内存
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return {
+        success: true,
+        launchedAR: true,
+        message: '正在唤起 iOS 原生 AR Quick Look 实景预览...',
+      };
+    }
+
+    downloadBlob(blob, filename);
     return {
       success: true,
-      message: `已导出 AR 实景模型 ${filename}（在 iPhone / iPad 点击即可 AR 摆放预览）`,
+      launchedAR: false,
+      message: `已导出 ${filename}（当前浏览器不支持直接唤起 AR，传至 iPhone / iPad Safari 点击即可进入实景摆放）`,
     };
   } catch (err) {
     return {

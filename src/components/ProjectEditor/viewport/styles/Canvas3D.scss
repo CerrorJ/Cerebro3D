@@ -78,6 +78,44 @@
   }
 }
 
+@media (max-width: 768px) {
+  .canvas-3d {
+    .canvas-controls {
+      top: calc(60px + env(safe-area-inset-top));
+      left: 8px;
+      right: 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      gap: 6px;
+      pointer-events: auto;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    .viewport-pill {
+      flex-shrink: 0;
+    }
+
+    .viewport-desktop-only {
+      display: none !important;
+    }
+  }
+
+  .viewport-popover-box {
+    width: min(256px, calc(100vw - 36px));
+  }
+
+  .viewport-recording-pill {
+    max-width: calc(100vw - 24px);
+    font-size: 11px;
+    padding: 5px 10px;
+  }
+}
+
 .view-menu-item {
   display: flex;
   align-items: center;

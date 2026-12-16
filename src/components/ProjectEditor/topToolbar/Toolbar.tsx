@@ -257,7 +257,14 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
         {
           key: 'usdz-ar',
           icon: <MobileOutlined />,
-          label: '导出 AR 实景模型 (.usdz · iOS Quick Look)',
+          label: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: 250 }}>
+              <span>AR 实景预览 / 导出 (.usdz)</span>
+              <span style={{ fontSize: 10, color: 'var(--studio-text-muted)', whiteSpace: 'normal', lineHeight: 1.35 }}>
+                iPhone Safari 直接唤起 AR 相机；桌面端下载 .usdz（仅含静态 PBR 网格）
+              </span>
+            </div>
+          ),
           onClick: onExportUSDZ,
         },
         {

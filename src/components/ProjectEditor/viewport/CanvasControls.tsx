@@ -211,8 +211,8 @@ const CanvasControls: React.FC<ProCanvasControlsProps> = ({
 
   return (
     <div className="canvas-controls">
-      {/* 1. 变换工具胶囊 */}
-      <div className="viewport-pill">
+      {/* 1. 变换工具胶囊（移动端预览隐藏） */}
+      <div className="viewport-pill viewport-desktop-only">
         {transformTools.map((tool) => (
           <Tooltip key={tool.mode} title={tool.label} placement="bottom">
             <button
@@ -311,7 +311,7 @@ const CanvasControls: React.FC<ProCanvasControlsProps> = ({
           placement="bottom"
         >
           <button
-            className={`control-btn control-btn--text ${selectionState === 'partial' ? 'active' : ''}`}
+            className={`control-btn control-btn--text viewport-desktop-only ${selectionState === 'partial' ? 'active' : ''}`}
             onClick={onSelectionToggle}
           >
             {selectionState === 'all' ? <BlockOutlined /> : <ApartmentOutlined />}
@@ -324,7 +324,7 @@ const CanvasControls: React.FC<ProCanvasControlsProps> = ({
       <div className="viewport-pill">
         <Tooltip title="空间两点测距（点击模型表面两点测量精确距离）" placement="bottom">
           <button
-            className={`control-btn control-btn--text ${interactionMode === 'measure' ? 'active' : ''}`}
+            className={`control-btn control-btn--text viewport-desktop-only ${interactionMode === 'measure' ? 'active' : ''}`}
             onClick={() =>
               onInteractionModeChange(interactionMode === 'measure' ? 'normal' : 'measure')
             }
@@ -336,7 +336,7 @@ const CanvasControls: React.FC<ProCanvasControlsProps> = ({
 
         <Tooltip title="3D 热点标注（点击模型表面打标签并绑定机位）" placement="bottom">
           <button
-            className={`control-btn control-btn--text ${interactionMode === 'annotate' ? 'active' : ''}`}
+            className={`control-btn control-btn--text viewport-desktop-only ${interactionMode === 'annotate' ? 'active' : ''}`}
             onClick={() =>
               onInteractionModeChange(interactionMode === 'annotate' ? 'normal' : 'annotate')
             }

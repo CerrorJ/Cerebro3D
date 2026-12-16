@@ -36,3 +36,25 @@
     }
   }
 }
+
+@media (max-width: 768px) {
+  .render-info {
+    right: 10px;
+    bottom: calc(52px + env(safe-area-inset-bottom));
+    padding: 3px 8px;
+    font-size: 10px;
+
+    .render-stats {
+      gap: 6px;
+
+      span:not(:last-child) {
+        padding-right: 6px;
+      }
+
+      /* 窄屏隐藏顶点中间项，精简保留 FPS / 物体 / 三角面，避免遮挡视口 */
+      span:nth-child(3) {
+        display: none;
+      }
+    }
+  }
+}

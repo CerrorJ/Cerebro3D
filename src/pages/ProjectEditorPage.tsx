@@ -3262,8 +3262,14 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     '--hud-bottom': `${hudBottomPx}px`,
   } as React.CSSProperties;
 
-  const gizmoRightMargin = !showSideIslands ? 56 : rightSidebarCollapsed ? 96 : 364;
-  const gizmoTopMargin = 104;
+  const gizmoRightMargin = isNarrowViewport
+    ? 48
+    : !showSideIslands
+    ? 56
+    : rightSidebarCollapsed
+    ? 96
+    : 364;
+  const gizmoTopMargin = isNarrowViewport ? 142 : 104;
 
   return (
     <div className="project-page" style={hudCssVars}>
@@ -3363,10 +3369,17 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         </div>
       )}
 
-      {/* 窄屏（< 768px）清晰预览提示条，隐藏重叠面板并提供无遮挡 3D 触摸浏览 */}
+      {/* 窄屏（< 768px）清晰预览提示条 + 一键 AR 实景直唤入口 */}
       {isNarrowViewport && (
         <div className="editor-mobile-preview-pill">
-          <span>窄屏预览模式 · 支持单指旋转与双指缩放，完整编辑请使用桌面端</span>
+          <span>窄屏预览 · 单指旋转 / 双指缩放（完整编辑请用桌面端）</span>
+          <button
+            type="button"
+            className="mobile-ar-btn"
+            onClick={handleExportUSDZ}
+          >
+            AR 实景
+          </button>
         </div>
       )}
 
