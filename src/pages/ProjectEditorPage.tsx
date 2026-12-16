@@ -99,6 +99,8 @@ import {
   resetToDefaults as resetLightingDefaults,
 } from '@/store/slices/lightingSlice';
 import { updatePostProcessingConfig } from '@/store/slices/postProcessingSlice';
+import { DEFAULT_POST_PROCESSING_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/PostProcessing.constants';
+import { DEFAULT_WEATHER_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/WeatherConfig.constants';
 import { clearHistory, clearLogs } from '@/store/slices/historySlice';
 import type { FileImportResult } from '@/hooks/three/types';
 import type {
@@ -636,13 +638,32 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         const tplId: TemplateId =
           stored?.templateId || routeState?.templateId || 'studio-stage';
         const template = getTemplateById(tplId);
-        setHotspots([]);
-        setBookmarks([]);
+        setHotspots(template.hotspots ? [...template.hotspots] : []);
+        setBookmarks(template.bookmarks ? [...template.bookmarks] : []);
+        setInteractions(template.interactions ? { ...template.interactions } : {});
+        setKeyframeTracks(template.keyframes ? [...template.keyframes] : []);
+        setKeyframeTime(0);
+        setKeyframePlaying(false);
+        setVariants([]);
 
         dispatch(resetLightingDefaults());
         if (template.lightingOverrides) {
           dispatch(updateLightingConfig(template.lightingOverrides));
         }
+
+        dispatch(
+          updatePostProcessingConfig({
+            ...DEFAULT_POST_PROCESSING_CONFIG,
+            ...(template.postProcessingOverrides || {}),
+          })
+        );
+        dispatch(
+          updateWeatherConfig({
+            ...DEFAULT_WEATHER_CONFIG,
+            ...(template.weatherOverrides || {}),
+          })
+        );
+
         dispatch(
           updateSceneConfig({
             background: {
@@ -652,9 +673,20 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             },
             environment: {
               type: 'preset',
-              preset: tplId === 'architectural-blocks' ? 'showroom-warm' : 'studio-soft',
+              preset: template.hdriPreset || 'studio-soft',
               intensity: 1,
             },
+            studioStage: template.stageOverrides
+              ? { ...template.stageOverrides }
+              : {
+                  contactShadows: true,
+                  shadowOpacity: 0.48,
+                  shadowBlur: 2.2,
+                  reflectiveFloor: false,
+                  reflectorMirror: 0.45,
+                  reflectorRoughness: 0.32,
+                  reflectorColor: '#1a1d24',
+                },
           })
         );
 
@@ -1838,6 +1870,59 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       markDirty();
     },
     [markDirty]
+  );
+
+  const handleUpdateKeyframe = useCallback(
+    (objectId: string, keyframeId: string, patch: Partial<import('@/services/keyframeEngine').KeyframePoint>) => {
+      let nextTime: number | null = null;
+      setKeyframeTracks((prev) =>
+        prev.map((t) => {
+          if (t.objectId !== objectId) return t;
+          const updated = t.keyframes.map((k) => {
+            if (k.id !== keyframeId) return k;
+            const merged = { ...k, ...patch };
+            nextTime = merged.time;
+            return merged;
+          });
+          return {
+            ...t,
+            keyframes: updated.sort((a, b) => a.time - b.time),
+          };
+        })
+      );
+      if (nextTime !== null) {
+        setKeyframePlaying(false);
+        setKeyframeTime(nextTime);
+      }
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const handleRecaptureKeyframe = useCallback(
+    (objectId: string, keyframeId: string) => {
+      const obj = scene3DService?.getObject(objectId);
+      if (!obj) {
+        message.warning('未找到该轨道对应的 3D 对象');
+        return;
+      }
+      setKeyframeTracks((prev) =>
+        prev.map((t) => {
+          if (t.objectId !== objectId) return t;
+          return {
+            ...t,
+            keyframes: t.keyframes.map((k) => {
+              if (k.id !== keyframeId) return k;
+              const fresh = captureObjectKeyframe(obj, k.time);
+              return { ...fresh, id: k.id };
+            }),
+          };
+        })
+      );
+      markDirty();
+      message.success('已将视口当前姿态与颜色同步写入此关键帧');
+    },
+    [scene3DService, markDirty, message]
   );
 
   const handleCaptureVariant = useCallback(
@@ -3084,6 +3169,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
               }}
               onAddKeyframe={handleAddKeyframe}
               onDeleteKeyframe={handleDeleteKeyframe}
+              onUpdateKeyframe={handleUpdateKeyframe}
+              onRecaptureKeyframe={handleRecaptureKeyframe}
               onKeyframeEasingChange={handleKeyframeEasingChange}
             />
           </ResizablePanel>

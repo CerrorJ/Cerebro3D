@@ -13,7 +13,7 @@ import {
 import type { BottomPanelProps, BottomPanelType } from './types';
 import type { BuiltinAssetKind } from '@/services/primitiveFactory';
 import type { SceneLightKind } from '@/services/interactionEngine';
-import type { KeyframeEasing, ObjectKeyframeTrack } from '@/services/keyframeEngine';
+import type { KeyframeEasing, KeyframePoint, ObjectKeyframeTrack } from '@/services/keyframeEngine';
 import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 import AssetsPanel from './AssetsPanel';
 import AnimationTimeline from './AnimationTimeline';
@@ -54,6 +54,8 @@ export interface StudioBottomPanelProps extends BottomPanelProps {
   onKeyframeStop?: () => void;
   onAddKeyframe?: () => void;
   onDeleteKeyframe?: (objectId: string, keyframeId: string) => void;
+  onUpdateKeyframe?: (objectId: string, keyframeId: string, patch: Partial<KeyframePoint>) => void;
+  onRecaptureKeyframe?: (objectId: string, keyframeId: string) => void;
   onKeyframeEasingChange?: (objectId: string, easing: KeyframeEasing) => void;
 }
 
@@ -94,6 +96,8 @@ const BottomPanel: React.FC<StudioBottomPanelProps> = ({
   onKeyframeStop,
   onAddKeyframe,
   onDeleteKeyframe,
+  onUpdateKeyframe,
+  onRecaptureKeyframe,
   onKeyframeEasingChange,
 }) => {
   const isCollapsed = externalCollapsed ?? height <= 38;
@@ -194,6 +198,8 @@ const BottomPanel: React.FC<StudioBottomPanelProps> = ({
               onKeyframeStop={onKeyframeStop}
               onAddKeyframe={onAddKeyframe}
               onDeleteKeyframe={onDeleteKeyframe}
+              onUpdateKeyframe={onUpdateKeyframe}
+              onRecaptureKeyframe={onRecaptureKeyframe}
               onKeyframeEasingChange={onKeyframeEasingChange}
             />
           )}

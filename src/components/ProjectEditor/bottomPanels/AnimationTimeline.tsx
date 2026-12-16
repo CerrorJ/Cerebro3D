@@ -6,7 +6,7 @@
  */
 
 import React, { useState } from 'react';
-import { Button, Segmented, Select, Slider, Tooltip } from 'antd';
+import { Button, ColorPicker, InputNumber, Popover, Segmented, Select, Slider, Tooltip } from 'antd';
 import {
   PlayCircleOutlined,
   PauseCircleOutlined,
@@ -15,9 +15,13 @@ import {
   PlusOutlined,
   DeleteOutlined,
   KeyOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
-import type { KeyframeEasing, ObjectKeyframeTrack } from '@/services/keyframeEngine';
+import type { KeyframeEasing, KeyframePoint, ObjectKeyframeTrack } from '@/services/keyframeEngine';
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
 
 export interface StudioTimelineProps {
   animations?: AnimationItem[];
@@ -43,6 +47,8 @@ export interface StudioTimelineProps {
   onKeyframeStop?: () => void;
   onAddKeyframe?: () => void;
   onDeleteKeyframe?: (objectId: string, keyframeId: string) => void;
+  onUpdateKeyframe?: (objectId: string, keyframeId: string, patch: Partial<KeyframePoint>) => void;
+  onRecaptureKeyframe?: (objectId: string, keyframeId: string) => void;
   onKeyframeEasingChange?: (objectId: string, easing: KeyframeEasing) => void;
 }
 
@@ -69,8 +75,11 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
   onKeyframeStop,
   onAddKeyframe,
   onDeleteKeyframe,
+  onUpdateKeyframe,
+  onRecaptureKeyframe,
   onKeyframeEasingChange,
 }) => {
+  const [editingKfKey, setEditingKfKey] = useState<string | null>(null);
   const [mode, setMode] = useState<'keyframes' | 'clips'>(
     animations.length > 0 && keyframeTracks.length === 0 ? 'clips' : 'keyframes'
   );
@@ -364,37 +373,295 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                   />
                   {track.keyframes.map((kf) => {
                     const leftPct = Math.min(100, (kf.time / Math.max(0.1, keyframeDuration)) * 100);
-                    return (
-                      <Tooltip
-                        key={kf.id}
-                        title={`${kf.time.toFixed(2)}s（左键跳转该帧，右键删除该帧）`}
+                    const kfKey = `${track.objectId}:${kf.id}`;
+                    const isEditing = editingKfKey === kfKey;
+                    const rotDeg = {
+                      x: parseFloat((kf.rotation.x * RAD_TO_DEG).toFixed(1)),
+                      y: parseFloat((kf.rotation.y * RAD_TO_DEG).toFixed(1)),
+                      z: parseFloat((kf.rotation.z * RAD_TO_DEG).toFixed(1)),
+                    };
+
+                    const popoverContent = (
+                      <div
+                        style={{ width: 276, display: 'flex', flexDirection: 'column', gap: 9 }}
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onKeyframeTimeChange?.(kf.time);
-                          }}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onDeleteKeyframe?.(track.objectId, kf.id);
-                          }}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--studio-text)' }}>
+                            {track.objectName} · 关键帧属性
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>时间</span>
+                            <InputNumber
+                              size="small"
+                              min={0}
+                              max={keyframeDuration}
+                              step={0.1}
+                              value={kf.time}
+                              suffix="s"
+                              style={{ width: 74 }}
+                              onChange={(v) =>
+                                typeof v === 'number' &&
+                                onUpdateKeyframe?.(track.objectId, kf.id, {
+                                  time: parseFloat(Math.max(0, Math.min(keyframeDuration, v)).toFixed(2)),
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+
+                        {/* 位置 XYZ */}
+                        <div>
+                          <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                            位置 Position (m)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                            {(['x', 'y', 'z'] as const).map((axis) => (
+                              <InputNumber
+                                key={axis}
+                                size="small"
+                                step={0.1}
+                                prefix={
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: 600,
+                                      color:
+                                        axis === 'x' ? '#ef4444' : axis === 'y' ? '#22c55e' : '#3b82f6',
+                                    }}
+                                  >
+                                    {axis.toUpperCase()}
+                                  </span>
+                                }
+                                value={kf.position[axis]}
+                                style={{ width: '100%' }}
+                                onChange={(v) =>
+                                  typeof v === 'number' &&
+                                  onUpdateKeyframe?.(track.objectId, kf.id, {
+                                    position: { ...kf.position, [axis]: parseFloat(v.toFixed(3)) },
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* 旋转 XYZ (角度°) */}
+                        <div>
+                          <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                            旋转 Rotation (°)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                            {(['x', 'y', 'z'] as const).map((axis) => (
+                              <InputNumber
+                                key={axis}
+                                size="small"
+                                step={15}
+                                prefix={
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: 600,
+                                      color:
+                                        axis === 'x' ? '#ef4444' : axis === 'y' ? '#22c55e' : '#3b82f6',
+                                    }}
+                                  >
+                                    {axis.toUpperCase()}
+                                  </span>
+                                }
+                                value={rotDeg[axis]}
+                                style={{ width: '100%' }}
+                                onChange={(v) =>
+                                  typeof v === 'number' &&
+                                  onUpdateKeyframe?.(track.objectId, kf.id, {
+                                    rotation: {
+                                      ...kf.rotation,
+                                      [axis]: parseFloat((v * DEG_TO_RAD).toFixed(4)),
+                                    },
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* 缩放 XYZ */}
+                        <div>
+                          <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                            缩放 Scale
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                            {(['x', 'y', 'z'] as const).map((axis) => (
+                              <InputNumber
+                                key={axis}
+                                size="small"
+                                min={0.05}
+                                step={0.1}
+                                prefix={
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: 600,
+                                      color:
+                                        axis === 'x' ? '#ef4444' : axis === 'y' ? '#22c55e' : '#3b82f6',
+                                    }}
+                                  >
+                                    {axis.toUpperCase()}
+                                  </span>
+                                }
+                                value={kf.scale[axis]}
+                                style={{ width: '100%' }}
+                                onChange={(v) =>
+                                  typeof v === 'number' &&
+                                  onUpdateKeyframe?.(track.objectId, kf.id, {
+                                    scale: { ...kf.scale, [axis]: parseFloat(Math.max(0.05, v).toFixed(3)) },
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* 表面颜色 */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span style={{ fontSize: 11, color: 'var(--studio-text-secondary)' }}>
+                            表面颜色 Color
+                          </span>
+                          <ColorPicker
+                            size="small"
+                            showText
+                            value={kf.color || '#d4a656'}
+                            onChange={(c) =>
+                              onUpdateKeyframe?.(track.objectId, kf.id, {
+                                color: c.toHexString(),
+                              })
+                            }
+                          />
+                        </div>
+
+                        {/* 一键快捷变化 */}
+                        <div
                           style={{
-                            position: 'absolute',
-                            top: '50%',
-                            left: `${leftPct}%`,
-                            transform: 'translate(-50%, -50%) rotate(45deg)',
-                            width: 10,
-                            height: 10,
-                            background: '#f59e0b',
-                            border: '1.5px solid #fff',
-                            borderRadius: 1,
-                            cursor: 'pointer',
-                            padding: 0,
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(3, 1fr)',
+                            gap: 5,
+                            paddingTop: 6,
+                            borderTop: '1px solid var(--studio-border-subtle)',
                           }}
-                        />
-                      </Tooltip>
+                        >
+                          <Button
+                            size="small"
+                            onClick={() =>
+                              onUpdateKeyframe?.(track.objectId, kf.id, {
+                                position: {
+                                  ...kf.position,
+                                  y: parseFloat((kf.position.y + 1).toFixed(3)),
+                                },
+                              })
+                            }
+                          >
+                            上浮 +1m
+                          </Button>
+                          <Button
+                            size="small"
+                            onClick={() =>
+                              onUpdateKeyframe?.(track.objectId, kf.id, {
+                                rotation: {
+                                  ...kf.rotation,
+                                  y: parseFloat((kf.rotation.y + Math.PI).toFixed(4)),
+                                },
+                              })
+                            }
+                          >
+                            Y 转 +180°
+                          </Button>
+                          <Button
+                            size="small"
+                            onClick={() =>
+                              onUpdateKeyframe?.(track.objectId, kf.id, {
+                                scale: {
+                                  x: parseFloat((kf.scale.x * 1.25).toFixed(3)),
+                                  y: parseFloat((kf.scale.y * 1.25).toFixed(3)),
+                                  z: parseFloat((kf.scale.z * 1.25).toFixed(3)),
+                                },
+                              })
+                            }
+                          >
+                            放大 1.25×
+                          </Button>
+                        </div>
+
+                        {/* 同步视口 / 删除此帧 */}
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <Button
+                            size="small"
+                            icon={<SyncOutlined />}
+                            style={{ flex: 1 }}
+                            onClick={() => onRecaptureKeyframe?.(track.objectId, kf.id)}
+                          >
+                            同步视口当前姿态
+                          </Button>
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={() => {
+                              setEditingKfKey(null);
+                              onDeleteKeyframe?.(track.objectId, kf.id);
+                            }}
+                          >
+                            删除
+                          </Button>
+                        </div>
+                      </div>
+                    );
+
+                    return (
+                      <Popover
+                        key={kf.id}
+                        trigger="click"
+                        placement="top"
+                        open={isEditing}
+                        onOpenChange={(open) => setEditingKfKey(open ? kfKey : null)}
+                        content={popoverContent}
+                      >
+                        <Tooltip
+                          title={
+                            isEditing
+                              ? ''
+                              : `${kf.time.toFixed(2)}s（点击编辑位置/旋转/缩放/颜色，右键删除）`
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onKeyframeTimeChange?.(kf.time);
+                              setEditingKfKey(isEditing ? null : kfKey);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setEditingKfKey(null);
+                              onDeleteKeyframe?.(track.objectId, kf.id);
+                            }}
+                            style={{
+                              position: 'absolute',
+                              top: '50%',
+                              left: `${leftPct}%`,
+                              transform: `translate(-50%, -50%) rotate(45deg) scale(${isEditing ? 1.22 : 1})`,
+                              width: 10,
+                              height: 10,
+                              background: isEditing ? '#3b82f6' : '#f59e0b',
+                              border: '1.5px solid #fff',
+                              borderRadius: 1,
+                              cursor: 'pointer',
+                              padding: 0,
+                              transition: 'transform 0.12s ease, background-color 0.12s ease',
+                            }}
+                          />
+                        </Tooltip>
+                      </Popover>
                     );
                   })}
                 </div>

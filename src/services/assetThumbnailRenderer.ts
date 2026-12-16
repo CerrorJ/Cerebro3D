@@ -19,11 +19,15 @@ import {
   createExtrudedTextObject,
 } from './textSvgExtruder';
 import { SCENE_LIGHT_ASSETS, type SceneLightKind } from './interactionEngine';
+import { STUDIO_TEMPLATES, type StudioTemplate, type TemplateId } from './sceneTemplates';
 
 const THUMB_W = 160;
 const THUMB_H = 120;
+const TEMPLATE_W = 360;
+const TEMPLATE_H = 202;
 
 const thumbnailCache = new Map<string, string>();
+const templateThumbCache = new Map<TemplateId, string>();
 
 function disposeObjectTree(obj: THREE.Object3D): void {
   obj.traverse((child) => {
@@ -361,6 +365,172 @@ export function renderThumbnailsForTab(
   keys.forEach((k) => {
     const val = thumbnailCache.get(k);
     if (val) out[k] = val;
+  });
+  return out;
+}
+
+export function getCachedTemplateThumbnail(templateId: TemplateId): string | undefined {
+  return templateThumbCache.get(templateId);
+}
+
+/**
+ * 批量离屏渲染官方与社区 3D 案例模板的 16:9 真实 WebGL 封面图（渲染完立即销毁上下文）
+ */
+export function renderTemplateThumbnails(
+  templateIds?: TemplateId[]
+): Record<string, string> {
+  const targets: StudioTemplate[] = templateIds
+    ? templateIds
+        .map((id) => STUDIO_TEMPLATES.find((t) => t.id === id))
+        .filter((t): t is StudioTemplate => Boolean(t))
+    : STUDIO_TEMPLATES;
+
+  const missing = targets.filter((t) => !templateThumbCache.has(t.id));
+  if (missing.length > 0) {
+    let renderer: THREE.WebGLRenderer | null = null;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
+
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setSize(TEMPLATE_W, TEMPLATE_H, false);
+      renderer.setPixelRatio(1);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = createStudioEnvScene();
+      envRT = pmrem.fromScene(envScene, 0.04);
+      disposeObjectTree(envScene);
+
+      const camera = new THREE.PerspectiveCamera(42, TEMPLATE_W / TEMPLATE_H, 0.1, 120);
+
+      for (const tpl of missing) {
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(tpl.backgroundColor || '#151820');
+        scene.environment = envRT.texture;
+
+        if (tpl.weatherOverrides?.fog?.enabled) {
+          scene.fog = new THREE.FogExp2(
+            tpl.weatherOverrides.fog.color || tpl.backgroundColor,
+            (tpl.weatherOverrides.fog.density || 0.04) * 0.85
+          );
+        }
+
+        // 还原模板自身灯光配置
+        const lo = tpl.lightingOverrides;
+        const amb = new THREE.AmbientLight(
+          lo?.ambient?.color || '#d8e4f5',
+          (lo?.ambient?.intensity ?? 0.28) * 1.15
+        );
+        scene.add(amb);
+
+        const hemi = new THREE.HemisphereLight(
+          lo?.hemisphere?.skyColor || '#bfd4f2',
+          lo?.hemisphere?.groundColor || '#1e222b',
+          lo?.hemisphere?.intensity ?? 0.58
+        );
+        scene.add(hemi);
+
+        const dir = new THREE.DirectionalLight(
+          lo?.directional?.color || '#fff6e8',
+          lo?.directional?.intensity ?? 2.8
+        );
+        const dp = lo?.directional?.position || { x: 6, y: 9.5, z: 7 };
+        dir.position.set(dp.x, dp.y, dp.z);
+        dir.castShadow = true;
+        dir.shadow.mapSize.set(1024, 1024);
+        dir.shadow.bias = -0.0005;
+        scene.add(dir);
+
+        if (lo?.point?.enabled) {
+          const pt = new THREE.PointLight(
+            lo.point.color || '#7dd3fc',
+            lo.point.intensity ?? 34,
+            lo.point.distance ?? 26
+          );
+          pt.position.set(lo.point.position.x, lo.point.position.y, lo.point.position.z);
+          scene.add(pt);
+        }
+
+        if (lo?.spot?.enabled) {
+          const sp = new THREE.SpotLight(
+            lo.spot.color || '#f472b6',
+            lo.spot.intensity ?? 60,
+            lo.spot.distance ?? 26,
+            lo.spot.angle ?? 0.65,
+            lo.spot.penumbra ?? 0.6
+          );
+          sp.position.set(lo.spot.position.x, lo.spot.position.y, lo.spot.position.z);
+          scene.add(sp);
+        }
+
+        const created: THREE.Object3D[] = [];
+
+        // 若模板启用镜面地面且无自带地面，则铺设柔和暗调光泽底面
+        const hasPlane = tpl.objects.some((o) => o.kind === 'plane');
+        if (tpl.stageOverrides?.reflectiveFloor && !hasPlane) {
+          const stageFloor = new THREE.Mesh(
+            new THREE.PlaneGeometry(32, 32),
+            new THREE.MeshStandardMaterial({
+              color: tpl.stageOverrides.reflectorColor || '#131620',
+              metalness: 0.48,
+              roughness: tpl.stageOverrides.reflectorRoughness ?? 0.24,
+            })
+          );
+          stageFloor.rotation.x = -Math.PI / 2;
+          stageFloor.receiveShadow = true;
+          scene.add(stageFloor);
+          created.push(stageFloor);
+        }
+
+        if (tpl.objects.length === 0) {
+          // 空白场景：优雅 3D 透视参考网格 + XYZ 原点坐标轴
+          const grid = new THREE.GridHelper(12, 16, 0x3b82f6, 0x2a3140);
+          const axes = new THREE.AxesHelper(2.2);
+          axes.position.y = 0.02;
+          scene.add(grid, axes);
+          created.push(grid, axes);
+        } else {
+          for (const spec of tpl.objects) {
+            const obj = createBuiltinObject(spec.kind, spec.options);
+            scene.add(obj);
+            created.push(obj);
+          }
+        }
+
+        camera.position.set(tpl.cameraPosition.x, tpl.cameraPosition.y, tpl.cameraPosition.z);
+        camera.lookAt(tpl.cameraTarget.x, tpl.cameraTarget.y, tpl.cameraTarget.z);
+        camera.updateProjectionMatrix();
+
+        renderer.render(scene, camera);
+        templateThumbCache.set(tpl.id, renderer.domElement.toDataURL('image/png'));
+
+        created.forEach((o) => disposeObjectTree(o));
+      }
+    } catch (err) {
+      console.warn('3D 模板封面离屏渲染失败:', err);
+    } finally {
+      envRT?.dispose();
+      pmrem?.dispose();
+      if (renderer) {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
+    }
+  }
+
+  const out: Record<string, string> = {};
+  targets.forEach((t) => {
+    const val = templateThumbCache.get(t.id);
+    if (val) out[t.id] = val;
   });
   return out;
 }

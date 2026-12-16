@@ -20,7 +20,13 @@ export type PropAssemblyType =
   | 'studio-pedestal'
   | 'bauhaus-arch'
   | 'studio-lamp'
-  | 'pbr-orb';
+  | 'pbr-orb'
+  | 'cyber-gate'
+  | 'luxury-perfume'
+  | 'desk-workstation'
+  | 'floating-island'
+  | 'concept-car'
+  | 'prism-sculpture';
 
 export type BuiltinAssetKind = PrimitiveType | PropAssemblyType;
 
@@ -169,6 +175,48 @@ export const ASSEMBLY_ASSETS: PrimitiveAssetMeta[] = [
     description: '经典材质球与嵌套核心底座',
     defaultColor: '#d4af37',
   },
+  {
+    kind: 'cyber-gate',
+    name: '赛博霓虹光门',
+    category: 'assembly',
+    description: '暗金机甲门框与双色发光霓虹光环，赛博雨夜视觉焦点',
+    defaultColor: '#38bdf8',
+  },
+  {
+    kind: 'luxury-perfume',
+    name: '水晶香氛瓶',
+    category: 'assembly',
+    description: '物理折射水晶瓶身、琥珀液芯与香槟金金属瓶盖组合',
+    defaultColor: '#f5c36c',
+  },
+  {
+    kind: 'desk-workstation',
+    name: '创意桌面工作台',
+    category: 'assembly',
+    description: '等轴测极简桌面：曲面带鱼屏、机械键盘、监听音箱与暖光杯具',
+    defaultColor: '#3b82f6',
+  },
+  {
+    kind: 'floating-island',
+    name: '浮空灯塔岛',
+    category: 'assembly',
+    description: '低面数棱岩浮岛、极地红白灯塔、发光水晶簇与松林',
+    defaultColor: '#e05a47',
+  },
+  {
+    kind: 'concept-car',
+    name: '流体概念超跑',
+    category: 'assembly',
+    description: '清漆流线车身、全景玻璃座舱、贯穿 LED 灯带与金属轮毂',
+    defaultColor: '#b91c1c',
+  },
+  {
+    kind: 'prism-sculpture',
+    name: '光学棱镜装置',
+    category: 'assembly',
+    description: '拉丝钛金支架与悬浮高折射率多面水晶棱镜雕塑',
+    defaultColor: '#a5f3fc',
+  },
 ];
 
 export const MATERIAL_PRESETS: MaterialPreset[] = [
@@ -309,6 +357,7 @@ export interface CreatePrimitiveOptions {
   rotation?: { x: number; y: number; z: number }; // 弧度
   scale?: { x: number; y: number; z: number };
   geometryParams?: ParametricGeometryParams;
+  materialPresetId?: string;
 }
 
 export type ParametricGeometryParams = Record<string, number>;
@@ -604,7 +653,7 @@ function createAssembly(kind: PropAssemblyType, name: string): THREE.Group {
     bulb.position.set(0.22, 1.66, 0);
 
     group.add(foot, stem, shade, bulb);
-  } else {
+  } else if (kind === 'pbr-orb') {
     // pbr-orb
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(0.7, 0.82, 0.2, 36),
@@ -634,6 +683,572 @@ function createAssembly(kind: PropAssemblyType, name: string): THREE.Group {
     halo.castShadow = true;
 
     group.add(base, outer, halo);
+  } else if (kind === 'cyber-gate') {
+    // 赛博霓虹光门：阶梯暗金底座 + 左右机甲柱 + 蓝青/品红双发光环 + 悬浮全息八面体
+    const darkMetal = new THREE.MeshStandardMaterial({
+      color: '#1b1f28',
+      metalness: 0.82,
+      roughness: 0.3,
+    });
+    const trimMetal = new THREE.MeshStandardMaterial({
+      color: '#323a4b',
+      metalness: 0.88,
+      roughness: 0.24,
+    });
+    const cyanGlow = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0ea5e9',
+      emissiveIntensity: 3.4,
+      roughness: 0.15,
+    });
+    const magentaGlow = new THREE.MeshStandardMaterial({
+      color: '#f472b6',
+      emissive: '#ec4899',
+      emissiveIntensity: 3.0,
+      roughness: 0.15,
+    });
+
+    const stepBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 1.8), darkMetal.clone());
+    stepBase.name = '赛博地台';
+    stepBase.position.y = 0.11;
+    stepBase.castShadow = true;
+    stepBase.receiveShadow = true;
+
+    const innerDeck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.12, 1.3), trimMetal.clone());
+    innerDeck.name = '核心甲板';
+    innerDeck.position.y = 0.28;
+    innerDeck.receiveShadow = true;
+
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.68, 0.11, 20, 64), darkMetal.clone());
+    outerRing.name = '外层装甲环';
+    outerRing.position.set(0, 2.02, 0);
+    outerRing.castShadow = true;
+
+    const cyanRing = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.045, 16, 64), cyanGlow);
+    cyanRing.name = '霓虹青光环';
+    cyanRing.position.set(0, 2.02, 0.06);
+
+    const pinkRing = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.032, 16, 64), magentaGlow);
+    pinkRing.name = '霓虹洋红环';
+    pinkRing.position.set(0, 2.02, -0.06);
+
+    const leftStrut = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.4, 0.55), trimMetal.clone());
+    leftStrut.name = '左机甲立柱';
+    leftStrut.position.set(-1.75, 1.4, 0);
+    leftStrut.castShadow = true;
+
+    const rightStrut = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.4, 0.55), trimMetal.clone());
+    rightStrut.name = '右机甲立柱';
+    rightStrut.position.set(1.75, 1.4, 0);
+    rightStrut.castShadow = true;
+
+    const leftStrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.9, 0.08), cyanGlow.clone());
+    leftStrip.name = '左侧导光条';
+    leftStrip.position.set(-1.58, 1.4, 0.25);
+
+    const rightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.9, 0.08), magentaGlow.clone());
+    rightStrip.name = '右侧导光条';
+    rightStrip.position.set(1.58, 1.4, 0.25);
+
+    const holoCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshPhysicalMaterial({
+        color: '#bae6fd',
+        metalness: 0.1,
+        roughness: 0.08,
+        transmission: 0.72,
+        ior: 1.52,
+        thickness: 0.8,
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.85,
+      })
+    );
+    holoCore.name = '全息能量核';
+    holoCore.position.set(0, 2.02, 0);
+
+    group.add(
+      stepBase,
+      innerDeck,
+      outerRing,
+      cyanRing,
+      pinkRing,
+      leftStrut,
+      rightStrut,
+      leftStrip,
+      rightStrip,
+      holoCore
+    );
+  } else if (kind === 'luxury-perfume') {
+    // 奢华水晶香氛瓶：黑金大理石托台 + 厚壁水晶物理折射瓶体 + 琥珀香氛液芯 + 拉丝金喷头与几何瓶盖
+    const stoneBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.35, 1.48, 0.2, 48),
+      new THREE.MeshStandardMaterial({ color: '#1b1d22', metalness: 0.18, roughness: 0.32 })
+    );
+    stoneBase.name = '黑曜石托盘';
+    stoneBase.position.y = 0.1;
+    stoneBase.castShadow = true;
+    stoneBase.receiveShadow = true;
+
+    const goldTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(1.34, 0.028, 14, 64),
+      new THREE.MeshStandardMaterial({ color: '#d8b06a', metalness: 0.94, roughness: 0.18 })
+    );
+    goldTrim.name = '香槟金边圈';
+    goldTrim.rotation.x = Math.PI / 2;
+    goldTrim.position.y = 0.2;
+
+    const glassBottle = new THREE.Mesh(
+      new THREE.BoxGeometry(1.22, 1.52, 0.72),
+      new THREE.MeshPhysicalMaterial({
+        color: '#f8fbff',
+        metalness: 0.0,
+        roughness: 0.05,
+        transmission: 0.9,
+        ior: 1.54,
+        thickness: 1.2,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+      })
+    );
+    glassBottle.name = '水晶厚壁瓶身';
+    glassBottle.position.set(0, 0.98, 0);
+    glassBottle.castShadow = true;
+
+    const amberCore = new THREE.Mesh(
+      new THREE.BoxGeometry(0.96, 1.18, 0.48),
+      new THREE.MeshPhysicalMaterial({
+        color: '#d98a36',
+        metalness: 0.05,
+        roughness: 0.12,
+        transmission: 0.42,
+        ior: 1.38,
+        thickness: 0.8,
+        emissive: '#78350f',
+        emissiveIntensity: 0.22,
+      })
+    );
+    amberCore.name = '琥珀香氛液芯';
+    amberCore.position.set(0, 0.95, 0);
+
+    const goldLabel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.74, 0.56, 0.025),
+      new THREE.MeshStandardMaterial({ color: '#f3ebd8', metalness: 0.15, roughness: 0.45 })
+    );
+    goldLabel.name = '正面鎏金铭牌';
+    goldLabel.position.set(0, 1.02, 0.365);
+
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.26, 0.24, 32),
+      new THREE.MeshStandardMaterial({ color: '#d8b06a', metalness: 0.95, roughness: 0.18 })
+    );
+    neck.name = '香槟金瓶颈';
+    neck.position.set(0, 1.86, 0);
+    neck.castShadow = true;
+
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.44, 8),
+      new THREE.MeshStandardMaterial({ color: '#1e2128', metalness: 0.65, roughness: 0.22 })
+    );
+    cap.name = '八棱黑金瓶盖';
+    cap.position.set(0, 2.2, 0);
+    cap.castShadow = true;
+
+    const capRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.35, 0.025, 12, 32),
+      new THREE.MeshStandardMaterial({ color: '#e2be76', metalness: 0.95, roughness: 0.16 })
+    );
+    capRing.name = '瓶盖金环';
+    capRing.rotation.x = Math.PI / 2;
+    capRing.position.set(0, 2.02, 0);
+
+    group.add(stoneBase, goldTrim, glassBottle, amberCore, goldLabel, neck, cap, capRing);
+  } else if (kind === 'desk-workstation') {
+    // 等轴测极简桌面工作室（Spline 经典风）
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#9c7858', metalness: 0.04, roughness: 0.62 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: '#222630', metalness: 0.35, roughness: 0.42 });
+    const aluminumMat = new THREE.MeshStandardMaterial({ color: '#b8c1cf', metalness: 0.85, roughness: 0.26 });
+
+    const tabletop = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 1.9), woodMat);
+    tabletop.name = '胡桃木桌面';
+    tabletop.position.set(0, 1.32, 0);
+    tabletop.castShadow = true;
+    tabletop.receiveShadow = true;
+
+    const legPositions: [number, number][] = [
+      [-1.7, -0.78],
+      [1.7, -0.78],
+      [-1.7, 0.78],
+      [1.7, 0.78],
+    ];
+    legPositions.forEach(([lx, lz], i) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.25, 0.1), slateMat.clone());
+      leg.name = `桌腿 ${i + 1}`;
+      leg.position.set(lx, 0.625, lz);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      group.add(leg);
+    });
+
+    const deskMat = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.018, 0.88),
+      new THREE.MeshStandardMaterial({ color: '#1b1e25', metalness: 0.05, roughness: 0.9 })
+    );
+    deskMat.name = '毛毡桌垫';
+    deskMat.position.set(0, 1.4, 0.25);
+    deskMat.receiveShadow = true;
+
+    const standNeck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.08), aluminumMat.clone());
+    standNeck.name = '显示器支架';
+    standNeck.position.set(0, 1.66, -0.45);
+    standNeck.castShadow = true;
+
+    const standFoot = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.36), aluminumMat.clone());
+    standFoot.name = '支架底座';
+    standFoot.position.set(0, 1.41, -0.38);
+
+    const monitorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.92, 0.07), slateMat.clone());
+    monitorFrame.name = '超宽带鱼屏外壳';
+    monitorFrame.position.set(0, 2.08, -0.38);
+    monitorFrame.castShadow = true;
+
+    const screenGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.94, 0.82),
+      new THREE.MeshStandardMaterial({
+        color: '#1e3a5f',
+        emissive: '#38bdf8',
+        emissiveIntensity: 1.25,
+        roughness: 0.18,
+      })
+    );
+    screenGlow.name = '高刷显示屏面';
+    screenGlow.position.set(0, 2.08, -0.342);
+
+    const uiBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 0.14, 0.01),
+      new THREE.MeshStandardMaterial({
+        color: '#e0f2fe',
+        emissive: '#93c5fd',
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+      })
+    );
+    uiBar.name = '屏幕 UI 卡片';
+    uiBar.position.set(-0.32, 2.16, -0.335);
+
+    const keyboard = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.055, 0.34), aluminumMat.clone());
+    keyboard.name = '铝合金机械键盘';
+    keyboard.position.set(-0.1, 1.435, 0.28);
+    keyboard.rotation.x = 0.06;
+    keyboard.castShadow = true;
+
+    const mouse = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.1, 8, 16), slateMat.clone());
+    mouse.name = '无线人体工学鼠标';
+    mouse.rotation.x = Math.PI / 2;
+    mouse.scale.set(1, 1, 0.55);
+    mouse.position.set(0.68, 1.43, 0.28);
+
+    // 左右监听音箱
+    [-1.42, 1.42].forEach((sx, idx) => {
+      const spk = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.58, 0.38), slateMat.clone());
+      spk.name = idx === 0 ? '左监听音箱' : '右监听音箱';
+      spk.position.set(sx, 1.68, -0.25);
+      spk.rotation.y = idx === 0 ? 0.24 : -0.24;
+      spk.castShadow = true;
+
+      const woofer = new THREE.Mesh(
+        new THREE.TorusGeometry(0.11, 0.022, 12, 28),
+        new THREE.MeshStandardMaterial({ color: '#d4a656', metalness: 0.85, roughness: 0.28 })
+      );
+      woofer.name = idx === 0 ? '左音箱振膜环' : '右音箱振膜环';
+      woofer.position.set(sx + (idx === 0 ? 0.04 : -0.04), 1.6, -0.055);
+      woofer.rotation.y = idx === 0 ? 0.24 : -0.24;
+      group.add(spk, woofer);
+    });
+
+    // 暖光氛围台灯球 + 咖啡杯
+    const warmOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 24, 18),
+      new THREE.MeshStandardMaterial({
+        color: '#ffedd5',
+        emissive: '#fb923c',
+        emissiveIntensity: 2.2,
+        roughness: 0.25,
+      })
+    );
+    warmOrb.name = '桌面暖光球灯';
+    warmOrb.position.set(-1.32, 1.57, 0.42);
+
+    const mug = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.095, 0.085, 0.2, 24),
+      new THREE.MeshStandardMaterial({ color: '#e7e5e4', metalness: 0.05, roughness: 0.25 })
+    );
+    mug.name = '手冲陶瓷杯';
+    mug.position.set(1.22, 1.49, 0.44);
+    mug.castShadow = true;
+
+    group.add(
+      tabletop,
+      deskMat,
+      standNeck,
+      standFoot,
+      monitorFrame,
+      screenGlow,
+      uiBar,
+      keyboard,
+      mouse,
+      warmOrb,
+      mug
+    );
+  } else if (kind === 'floating-island') {
+    // 浮空极地灯塔岛：倒锥棱岩浮岛 + 草雪顶层 + 红白灯塔 + 发光水晶簇 + 迷你松树
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      metalness: 0.08,
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const cliff = new THREE.Mesh(new THREE.ConeGeometry(2.15, 2.35, 7), rockMat);
+    cliff.name = '浮空棱岩岛体';
+    cliff.rotation.x = Math.PI;
+    cliff.position.set(0, 1.32, 0);
+    cliff.castShadow = true;
+    cliff.receiveShadow = true;
+
+    const topCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.15, 2.02, 0.28, 7),
+      new THREE.MeshStandardMaterial({
+        color: '#2e6f56',
+        metalness: 0.04,
+        roughness: 0.85,
+        flatShading: true,
+      })
+    );
+    topCap.name = '岛顶苔原草坡';
+    topCap.position.set(0, 2.6, 0);
+    topCap.receiveShadow = true;
+
+    const towerLower = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.44, 0.92, 16),
+      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.55 })
+    );
+    towerLower.name = '灯塔下段塔身';
+    towerLower.position.set(-0.35, 3.2, -0.2);
+    towerLower.castShadow = true;
+
+    const towerBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.32, 0.52, 16),
+      new THREE.MeshStandardMaterial({ color: '#dc4c3e', roughness: 0.48 })
+    );
+    towerBand.name = '灯塔红漆环段';
+    towerBand.position.set(-0.35, 3.92, -0.2);
+    towerBand.castShadow = true;
+
+    const lantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 0.34, 16),
+      new THREE.MeshStandardMaterial({
+        color: '#fef08a',
+        emissive: '#fbbf24',
+        emissiveIntensity: 3.0,
+        roughness: 0.15,
+      })
+    );
+    lantern.name = '灯塔发光灯室';
+    lantern.position.set(-0.35, 4.35, -0.2);
+
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(0.34, 0.38, 16),
+      new THREE.MeshStandardMaterial({ color: '#b91c1c', metalness: 0.25, roughness: 0.4 })
+    );
+    roof.name = '灯塔尖顶';
+    roof.position.set(-0.35, 4.71, -0.2);
+    roof.castShadow = true;
+
+    // 发光蓝晶簇
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: '#67e8f9',
+      emissive: '#06b6d4',
+      emissiveIntensity: 2.1,
+      roughness: 0.15,
+      flatShading: true,
+    });
+    const crystalSpecs: Array<[number, number, number, number, number, number]> = [
+      [0.95, 3.05, 0.45, 0.22, 0.85, 0.2],
+      [1.22, 2.95, 0.22, 0.16, 0.62, -0.3],
+      [0.76, 2.92, 0.72, 0.14, 0.52, 0.35],
+    ];
+    crystalSpecs.forEach(([x, y, z, r, h, rz], i) => {
+      const cry = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), crystalMat.clone());
+      cry.name = `能源水晶 ${i + 1}`;
+      cry.position.set(x, y, z);
+      cry.rotation.z = rz;
+      group.add(cry);
+    });
+
+    // 两棵低面数松树
+    const pineMat = new THREE.MeshStandardMaterial({ color: '#1f5c47', roughness: 0.82, flatShading: true });
+    [
+      [-1.25, 0.55, 1.0],
+      [0.45, -1.0, 0.82],
+    ].forEach(([tx, tz, sc], idx) => {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06 * sc, 0.08 * sc, 0.34 * sc, 6),
+        new THREE.MeshStandardMaterial({ color: '#6b4c35', roughness: 0.9 })
+      );
+      trunk.name = `松树树干 ${idx + 1}`;
+      trunk.position.set(tx, 2.9, tz);
+      const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.38 * sc, 0.95 * sc, 6), pineMat.clone());
+      foliage.name = `松树树冠 ${idx + 1}`;
+      foliage.position.set(tx, 3.45 * sc + (1 - sc) * 2.8, tz);
+      foliage.castShadow = true;
+      group.add(trunk, foliage);
+    });
+
+    group.add(cliff, topCap, towerLower, towerBand, lantern, roof);
+  } else if (kind === 'concept-car') {
+    // 流体概念超跑雕塑：双层清漆流线车身 + 全景黑玻璃座舱 + 贯穿前/后灯带 + 四套金属轮毂
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: '#b91c1c',
+      metalness: 0.68,
+      roughness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+    });
+    const cabinGlassMat = new THREE.MeshPhysicalMaterial({
+      color: '#0f172a',
+      metalness: 0.15,
+      roughness: 0.06,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      opacity: 0.86,
+      transparent: true,
+    });
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#14161a', metalness: 0.08, roughness: 0.78 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#d8dee9', metalness: 0.94, roughness: 0.16 });
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.44, 3.95), paintMat);
+    chassis.name = '流线主车身';
+    chassis.position.set(0, 0.56, 0);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+
+    const frontHood = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.24, 1.35), paintMat.clone());
+    frontHood.name = '前机盖曲面';
+    frontHood.position.set(0, 0.72, 1.18);
+    frontHood.rotation.x = 0.15;
+    frontHood.castShadow = true;
+
+    const cabin = new THREE.Mesh(new THREE.CapsuleGeometry(0.64, 1.05, 14, 28), cabinGlassMat);
+    cabin.name = '全景玻璃座舱';
+    cabin.rotation.x = Math.PI / 2;
+    cabin.scale.set(1.16, 1.0, 0.62);
+    cabin.position.set(0, 0.94, -0.14);
+    cabin.castShadow = true;
+
+    const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.06, 0.34), new THREE.MeshStandardMaterial({
+      color: '#1e222b',
+      metalness: 0.5,
+      roughness: 0.32,
+    }));
+    spoiler.name = '碳纤维尾翼';
+    spoiler.position.set(0, 0.96, -1.78);
+    spoiler.rotation.x = -0.14;
+    spoiler.castShadow = true;
+
+    const frontLight = new THREE.Mesh(
+      new THREE.BoxGeometry(1.52, 0.06, 0.08),
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: '#e0f2fe',
+        emissiveIntensity: 3.4,
+        roughness: 0.1,
+      })
+    );
+    frontLight.name = '贯穿前 LED 日行灯';
+    frontLight.position.set(0, 0.62, 1.97);
+
+    const rearLight = new THREE.Mesh(
+      new THREE.BoxGeometry(1.56, 0.07, 0.08),
+      new THREE.MeshStandardMaterial({
+        color: '#ff2e4c',
+        emissive: '#ef4444',
+        emissiveIntensity: 3.6,
+        roughness: 0.1,
+      })
+    );
+    rearLight.name = '贯穿尾灯带';
+    rearLight.position.set(0, 0.68, -1.97);
+
+    const wheelCoords: [number, number][] = [
+      [-0.9, 1.24],
+      [0.9, 1.24],
+      [-0.9, -1.24],
+      [0.9, -1.24],
+    ];
+    wheelCoords.forEach(([wx, wz], idx) => {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 32), tireMat.clone());
+      wheel.name = `轮胎 ${idx + 1}`;
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(wx, 0.38, wz);
+      wheel.castShadow = true;
+
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.3, 12), rimMat.clone());
+      rim.name = `锻造轮毂 ${idx + 1}`;
+      rim.rotation.z = Math.PI / 2;
+      rim.position.set(wx, 0.38, wz);
+
+      group.add(wheel, rim);
+    });
+
+    group.add(chassis, frontHood, cabin, spoiler, frontLight, rearLight);
+  } else {
+    // prism-sculpture：光学水晶棱镜美术馆装置
+    const titaniumMat = new THREE.MeshStandardMaterial({ color: '#c4cdd9', metalness: 0.92, roughness: 0.2 });
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.28, 0.26, 48),
+      new THREE.MeshStandardMaterial({ color: '#1b1f27', metalness: 0.2, roughness: 0.45 })
+    );
+    plinth.name = '钛灰圆形展座';
+    plinth.position.y = 0.13;
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+
+    const outerArch = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.04, 16, 64), titaniumMat);
+    outerArch.name = '钛金悬浮轨道环';
+    outerArch.position.set(0, 1.56, 0);
+    outerArch.rotation.y = Math.PI / 5;
+    outerArch.castShadow = true;
+
+    const crystalPrism = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.84, 0),
+      new THREE.MeshPhysicalMaterial({
+        color: '#ecfeff',
+        metalness: 0.0,
+        roughness: 0.04,
+        transmission: 0.94,
+        ior: 1.62,
+        thickness: 1.6,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+      })
+    );
+    crystalPrism.name = '高折射水晶主棱镜';
+    crystalPrism.position.set(0, 1.56, 0);
+    crystalPrism.scale.set(0.95, 1.32, 0.95);
+    crystalPrism.castShadow = true;
+
+    const innerCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.28, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#a78bfa',
+        emissive: '#818cf8',
+        emissiveIntensity: 2.2,
+        roughness: 0.12,
+      })
+    );
+    innerCore.name = '光谱发光晶核';
+    innerCore.position.set(0, 1.56, 0);
+
+    group.add(plinth, outerArch, crystalPrism, innerCore);
   }
 
   return group;
@@ -692,6 +1307,10 @@ export function createBuiltinObject(
 
   if (options.scale) {
     obj.scale.set(options.scale.x, options.scale.y, options.scale.z);
+  }
+
+  if (options.materialPresetId) {
+    applyMaterialPresetToObject(obj, options.materialPresetId);
   }
 
   return obj;

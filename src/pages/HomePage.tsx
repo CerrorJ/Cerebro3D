@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Input,
@@ -54,10 +54,41 @@ import {
 } from '@/services/primitiveFactory';
 import { exportSceneToJSON } from '@/services/sceneExporter';
 import { TemplatePreviewArt } from '@/components/homePage/TemplatePreviewArt';
+import {
+  renderTemplateThumbnails,
+  renderThumbnailsForTab,
+} from '@/services/assetThumbnailRenderer';
 import './styles/HomePage.scss';
 
 type NavTab = 'projects' | 'templates' | 'assets' | 'settings';
 type ViewMode = 'grid' | 'list';
+type TemplateFilter =
+  | '全部'
+  | '官方精选'
+  | '社区热门'
+  | '产品展示'
+  | '赛博与氛围'
+  | '空间与创意'
+  | '材质实验';
+
+const TEMPLATE_FILTERS: TemplateFilter[] = [
+  '全部',
+  '官方精选',
+  '社区热门',
+  '产品展示',
+  '赛博与氛围',
+  '空间与创意',
+  '材质实验',
+];
+
+function mapTemplateCategory(
+  cat: (typeof STUDIO_TEMPLATES)[number]['category']
+): StudioProject['category'] {
+  if (cat === '产品展示' || cat === '材质实验' || cat === '空间构筑') return cat;
+  if (cat === '空间与创意') return '空间构筑';
+  if (cat === '赛博与氛围') return '产品展示';
+  return '自定义';
+}
 
 const CATEGORY_FILTERS = ['全部', '产品展示', '材质实验', '空间构筑', '模型审阅', '自定义'] as const;
 
@@ -110,8 +141,64 @@ const HomePage: React.FC = () => {
   const [projects, setProjects] = useState<StudioProject[]>(() => loadProjects());
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('全部');
+  const [templateFilter, setTemplateFilter] = useState<TemplateFilter>('全部');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [preferences, setPreferences] = useState<StudioPreferences>(() => loadPreferences());
+  const [templateThumbs, setTemplateThumbs] = useState<Record<string, string>>({});
+  const [assetThumbs, setAssetThumbs] = useState<Record<string, string>>({});
+
+  // 离屏生成所有官方与社区案例的真实 3D WebGL 16:9 封面图（批次渲染后自动销毁上下文）
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const rendered = renderTemplateThumbnails();
+      setTemplateThumbs(rendered);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // 切到预设资产库时，同步生成真实 3D 资产与物理材质球缩略图
+  useEffect(() => {
+    if (activeNav !== 'assets') return;
+    const raf = requestAnimationFrame(() => {
+      const prim = renderThumbnailsForTab('primitives');
+      const assem = renderThumbnailsForTab('assemblies');
+      const mats = renderThumbnailsForTab('materials');
+      setAssetThumbs((prev) => ({ ...prev, ...prim, ...assem, ...mats }));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeNav]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return STUDIO_TEMPLATES.filter((tpl) => {
+      const matchFilter =
+        templateFilter === '全部' ||
+        (templateFilter === '官方精选' && tpl.source === 'official') ||
+        (templateFilter === '社区热门' && tpl.source === 'community') ||
+        tpl.category === templateFilter;
+      const matchQuery =
+        !q ||
+        tpl.name.toLowerCase().includes(q) ||
+        tpl.subtitle.toLowerCase().includes(q) ||
+        tpl.description.toLowerCase().includes(q) ||
+        tpl.author.toLowerCase().includes(q) ||
+        tpl.tags.some((t) => t.toLowerCase().includes(q));
+      return matchFilter && matchQuery;
+    });
+  }, [templateFilter, searchQuery]);
+
+  // 首页“快速开始”精选 4 套高视觉代表案例（社区 + 官方）
+  const quickShowcaseTemplates = useMemo(() => {
+    const featuredIds: TemplateId[] = [
+      'cyber-neon-shrine',
+      'luxury-perfume-stage',
+      'isometric-desk-studio',
+      'concept-car-showroom',
+    ];
+    return featuredIds
+      .map((id) => STUDIO_TEMPLATES.find((t) => t.id === id))
+      .filter((t): t is (typeof STUDIO_TEMPLATES)[number] => Boolean(t));
+  }, []);
 
   // 新建项目弹窗
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -151,9 +238,9 @@ const HomePage: React.FC = () => {
   const handleQuickCreateFromTemplate = (templateId: TemplateId, presetAsset?: BuiltinAssetKind) => {
     const tpl = STUDIO_TEMPLATES.find((t) => t.id === templateId) || STUDIO_TEMPLATES[0];
     const created = createProject({
-      title: presetAsset ? `资产测试 · ${presetAsset}` : `${tpl.name} ${projects.length + 1}`,
+      title: presetAsset ? `资产测试 · ${presetAsset}` : `${tpl.name}`,
       description: tpl.description,
-      category: tpl.category === '空白画布' ? '自定义' : tpl.category,
+      category: mapTemplateCategory(tpl.category),
       templateId,
       objectCount: tpl.objects.length + (presetAsset ? 1 : 0),
     });
@@ -306,7 +393,7 @@ const HomePage: React.FC = () => {
 
   const navItems: { key: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: 'projects', label: '项目工作区', icon: <FolderOutlined />, badge: projects.length },
-    { key: 'templates', label: '启动模板', icon: <AppstoreOutlined />, badge: STUDIO_TEMPLATES.length },
+    { key: 'templates', label: '案例与社区', icon: <AppstoreOutlined />, badge: STUDIO_TEMPLATES.length },
     { key: 'assets', label: '预设资产库', icon: <BlockOutlined /> },
     { key: 'settings', label: '偏好与快捷键', icon: <SettingOutlined /> },
   ];
@@ -369,38 +456,46 @@ const HomePage: React.FC = () => {
           <div className="topbar-left">
             <h1 className="topbar-title">
               {activeNav === 'projects' && '项目工作区'}
-              {activeNav === 'templates' && '启动模板'}
+              {activeNav === 'templates' && '官方案例与社区精选'}
               {activeNav === 'assets' && '预设资产与材质库'}
               {activeNav === 'settings' && '编辑器偏好与快捷键'}
             </h1>
           </div>
 
           <div className="topbar-right">
-            {activeNav === 'projects' && (
+            {(activeNav === 'projects' || activeNav === 'templates') && (
               <>
                 <Input
                   className="topbar-search"
                   prefix={<SearchOutlined />}
-                  placeholder="搜索项目名称、分类..."
+                  placeholder={
+                    activeNav === 'templates'
+                      ? '搜索案例名称、作者、标签（如 赛博 / 折射 / 关键帧）...'
+                      : '搜索项目名称、分类...'
+                  }
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   allowClear
                 />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json"
-                  style={{ display: 'none' }}
-                  onChange={handleImportJSONFile}
-                />
-                <Tooltip title="导入 .cerebro.json 项目快照">
-                  <Button
-                    icon={<UploadOutlined />}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    导入快照
-                  </Button>
-                </Tooltip>
+                {activeNav === 'projects' && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json"
+                      style={{ display: 'none' }}
+                      onChange={handleImportJSONFile}
+                    />
+                    <Tooltip title="导入 .cerebro.json 项目快照">
+                      <Button
+                        icon={<UploadOutlined />}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        导入快照
+                      </Button>
+                    </Tooltip>
+                  </>
+                )}
               </>
             )}
             <Button
@@ -417,34 +512,50 @@ const HomePage: React.FC = () => {
         <div className="studio-home__content">
           {activeNav === 'projects' && (
             <>
-              {/* 快速模板条 */}
+              {/* 官方与社区精选案例快速启动条 */}
               <section className="workspace-section">
                 <div className="section-header">
                   <div>
-                    <h2 className="section-title">快速开始</h2>
-                    <p className="section-desc">选择一个预置光照与几何构成的场景模板，立即进入 3D 视口</p>
+                    <h2 className="section-title">官方与社区精选案例</h2>
+                    <p className="section-desc">
+                      完整预置 3D 模型、布光、镜面展台、后期辉光、关键帧与交互态，点击一键复刻进编辑器
+                    </p>
                   </div>
                   <button
                     className="section-link"
                     onClick={() => setActiveNav('templates')}
                   >
-                    全部模板 <RightOutlined />
+                    探索全部 {STUDIO_TEMPLATES.length} 个案例与模板 <RightOutlined />
                   </button>
                 </div>
 
                 <div className="quick-template-row">
-                  {STUDIO_TEMPLATES.map((tpl) => (
+                  {quickShowcaseTemplates.map((tpl) => (
                     <button
                       key={tpl.id}
                       className="quick-template-card"
                       onClick={() => handleQuickCreateFromTemplate(tpl.id)}
                     >
                       <div className="quick-template-card__thumb">
-                        <TemplatePreviewArt templateId={tpl.id} />
+                        <TemplatePreviewArt
+                          templateId={tpl.id}
+                          imageUrl={templateThumbs[tpl.id]}
+                        />
+                        <span
+                          className={`showcase-source-pill ${
+                            tpl.source === 'community' ? 'is-community' : 'is-official'
+                          }`}
+                        >
+                          {tpl.source === 'community' ? '社区热门' : '官方精选'}
+                        </span>
                       </div>
                       <div className="quick-template-card__body">
                         <div className="quick-template-card__title">{tpl.name}</div>
-                        <div className="quick-template-card__sub">{tpl.subtitle}</div>
+                        <div className="quick-template-card__sub">
+                          <span>{tpl.author}</span>
+                          <span className="dot">·</span>
+                          <span>{tpl.tags.slice(0, 2).join(' / ')}</span>
+                        </div>
                       </div>
                     </button>
                   ))}
@@ -512,7 +623,10 @@ const HomePage: React.FC = () => {
                           {project.thumbnail ? (
                             <img src={project.thumbnail} alt={project.title} />
                           ) : (
-                            <TemplatePreviewArt templateId={project.templateId} />
+                            <TemplatePreviewArt
+                              templateId={project.templateId}
+                              imageUrl={templateThumbs[project.templateId]}
+                            />
                           )}
                           <span className="project-card__category">{project.category}</span>
                         </div>
@@ -621,32 +735,84 @@ const HomePage: React.FC = () => {
 
           {activeNav === 'templates' && (
             <section className="workspace-section">
-              <div className="templates-gallery">
-                {STUDIO_TEMPLATES.map((tpl) => (
-                  <div key={tpl.id} className="template-detail-card">
-                    <div className="template-detail-card__preview">
-                      <TemplatePreviewArt templateId={tpl.id} />
-                    </div>
-                    <div className="template-detail-card__body">
-                      <div className="template-detail-card__top">
-                        <span className="template-badge">{tpl.category}</span>
-                        <span className="template-objects tabular-nums">
-                          {tpl.objects.length} 个预置对象
-                        </span>
-                      </div>
-                      <h3>{tpl.name}</h3>
-                      <p>{tpl.description}</p>
-                      <Button
-                        type="primary"
-                        block
+              <div className="section-header">
+                <div className="filter-bar">
+                  {TEMPLATE_FILTERS.map((flt) => (
+                    <button
+                      key={flt}
+                      className={`filter-pill ${templateFilter === flt ? 'is-active' : ''}`}
+                      onClick={() => setTemplateFilter(flt)}
+                    >
+                      {flt}
+                    </button>
+                  ))}
+                </div>
+                <span className="project-total tabular-nums">
+                  {filteredTemplates.length} 个精选场景
+                </span>
+              </div>
+
+              {filteredTemplates.length === 0 ? (
+                <div className="workspace-empty">
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description="未找到匹配的官方案例或社区项目"
+                  />
+                </div>
+              ) : (
+                <div className="templates-gallery">
+                  {filteredTemplates.map((tpl) => (
+                    <div key={tpl.id} className="template-detail-card">
+                      <div
+                        className="template-detail-card__preview"
                         onClick={() => handleQuickCreateFromTemplate(tpl.id)}
                       >
-                        使用此模板创建项目
-                      </Button>
+                        <TemplatePreviewArt
+                          templateId={tpl.id}
+                          imageUrl={templateThumbs[tpl.id]}
+                        />
+                        <span
+                          className={`showcase-source-pill ${
+                            tpl.source === 'community' ? 'is-community' : 'is-official'
+                          }`}
+                        >
+                          {tpl.source === 'community' ? '社区热门' : '官方精选'}
+                        </span>
+                        <div className="showcase-feature-pills">
+                          {tpl.tags.slice(0, 3).map((tag) => (
+                            <span key={tag} className="feature-pill">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="template-detail-card__body">
+                        <div className="template-detail-card__top">
+                          <span className="showcase-author">
+                            <span
+                              className="author-dot"
+                              style={{ background: tpl.authorAvatarColor }}
+                            />
+                            {tpl.author}
+                          </span>
+                          <span className="template-objects tabular-nums">
+                            {tpl.objects.length} 对象 · {tpl.remixes.toLocaleString()} 次复刻
+                          </span>
+                        </div>
+                        <h3>{tpl.name}</h3>
+                        <p>{tpl.description}</p>
+                        <Button
+                          type="primary"
+                          block
+                          onClick={() => handleQuickCreateFromTemplate(tpl.id)}
+                        >
+                          {tpl.source === 'community' ? '复刻此社区项目到编辑器' : '使用此官方模板创建'}
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -656,31 +822,44 @@ const HomePage: React.FC = () => {
                 <div className="section-header">
                   <div>
                     <h2 className="section-title">内置基础几何体与组合道具</h2>
-                    <p className="section-desc">点击任意资产可直接以该物体启动新场景，或在编辑器底部资产库随时插入</p>
+                    <p className="section-desc">
+                      实时 3D 棚拍预览，点击任意资产可直接以该物体启动新场景，或在编辑器底部资产库随时插入
+                    </p>
                   </div>
                 </div>
                 <div className="asset-library-grid">
-                  {[...PRIMITIVE_ASSETS, ...ASSEMBLY_ASSETS].map((asset) => (
-                    <div key={asset.kind} className="asset-showcase-card">
-                      <div className="asset-showcase-card__head">
-                        <span
-                          className="asset-color-dot"
-                          style={{ background: asset.defaultColor }}
-                        />
-                        <span className="asset-kind-tag">
-                          {asset.category === 'assembly' ? '多部件组合' : '基础几何'}
-                        </span>
+                  {[...PRIMITIVE_ASSETS, ...ASSEMBLY_ASSETS].map((asset) => {
+                    const thumbKey =
+                      asset.category === 'assembly'
+                        ? `assembly:${asset.kind}`
+                        : `primitive:${asset.kind}`;
+                    const thumbUrl = assetThumbs[thumbKey];
+                    return (
+                      <div key={asset.kind} className="asset-showcase-card">
+                        <div className="asset-showcase-card__thumb">
+                          {thumbUrl ? (
+                            <img src={thumbUrl} alt={asset.name} draggable={false} />
+                          ) : (
+                            <span
+                              className="asset-color-dot"
+                              style={{ background: asset.defaultColor }}
+                            />
+                          )}
+                          <span className="asset-kind-tag">
+                            {asset.category === 'assembly' ? '多部件组合' : '基础几何'}
+                          </span>
+                        </div>
+                        <div className="asset-showcase-card__name">{asset.name}</div>
+                        <div className="asset-showcase-card__desc">{asset.description}</div>
+                        <Button
+                          size="small"
+                          onClick={() => handleQuickCreateFromTemplate('blank', asset.kind)}
+                        >
+                          在编辑器中打开
+                        </Button>
                       </div>
-                      <div className="asset-showcase-card__name">{asset.name}</div>
-                      <div className="asset-showcase-card__desc">{asset.description}</div>
-                      <Button
-                        size="small"
-                        onClick={() => handleQuickCreateFromTemplate('blank', asset.kind)}
-                      >
-                        在编辑器中打开
-                      </Button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
 
@@ -688,24 +867,35 @@ const HomePage: React.FC = () => {
                 <div className="section-header">
                   <div>
                     <h2 className="section-title">PBR 物理材质预设</h2>
-                    <p className="section-desc">编辑器选中任意模型后，可在材质面板或资产库中一键应用以下物理材质</p>
+                    <p className="section-desc">
+                      编辑器选中任意模型后，可在材质面板或资产库中一键应用以下物理材质
+                    </p>
                   </div>
                 </div>
                 <div className="material-preset-grid">
-                  {MATERIAL_PRESETS.map((preset) => (
-                    <div key={preset.id} className="material-swatch-card">
-                      <div
-                        className="material-swatch-sphere"
-                        style={{ background: preset.previewGradient }}
-                      />
-                      <div className="material-swatch-info">
-                        <div className="swatch-name">{preset.name}</div>
-                        <div className="swatch-params tabular-nums">
-                          M {preset.metalness.toFixed(2)} · R {preset.roughness.toFixed(2)}
+                  {MATERIAL_PRESETS.map((preset) => {
+                    const thumbUrl = assetThumbs[`material:${preset.id}`];
+                    return (
+                      <div key={preset.id} className="material-swatch-card">
+                        {thumbUrl ? (
+                          <div className="material-swatch-thumb">
+                            <img src={thumbUrl} alt={preset.name} draggable={false} />
+                          </div>
+                        ) : (
+                          <div
+                            className="material-swatch-sphere"
+                            style={{ background: preset.previewGradient }}
+                          />
+                        )}
+                        <div className="material-swatch-info">
+                          <div className="swatch-name">{preset.name}</div>
+                          <div className="swatch-params tabular-nums">
+                            M {preset.metalness.toFixed(2)} · R {preset.roughness.toFixed(2)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             </>
@@ -874,7 +1064,10 @@ const HomePage: React.FC = () => {
                   onClick={() => setNewTemplateId(tpl.id)}
                 >
                   <div className="option-thumb">
-                    <TemplatePreviewArt templateId={tpl.id} />
+                    <TemplatePreviewArt
+                      templateId={tpl.id}
+                      imageUrl={templateThumbs[tpl.id]}
+                    />
                   </div>
                   <div className="option-name">{tpl.name}</div>
                   <div className="option-sub">{tpl.subtitle}</div>
