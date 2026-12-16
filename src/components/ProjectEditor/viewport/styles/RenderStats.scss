@@ -4,18 +4,20 @@
 
 .render-info {
   position: absolute;
-  right: 12px;
-  bottom: 10px;
+  right: var(--hud-right, 328px);
+  bottom: var(--hud-bottom, 210px);
   z-index: 10;
   padding: 4px 10px;
-  background: rgba(22, 24, 28, 0.84);
-  border: 1px solid var(--studio-border-subtle);
-  border-radius: 6px;
+  background: rgba(20, 22, 27, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
   font-family: var(--studio-font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--studio-text-secondary);
   pointer-events: auto;
+  transition: right 0.18s ease, bottom 0.12s ease;
 
   .render-stats {
     display: inline-flex;

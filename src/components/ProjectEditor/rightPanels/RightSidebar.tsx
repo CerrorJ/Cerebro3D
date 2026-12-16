@@ -55,9 +55,14 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
   width = 308,
   collapsible = true,
   defaultCollapsed = false,
+  onCollapseChange,
   panelsProps = {},
 }) => {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const updateCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    onCollapseChange?.(next);
+  };
   const [currentTab, setCurrentTab] = useState<RightSidebarTabType>(activeTab);
   const hasSelectedObject = Boolean(panelsProps.hasSelectedObject);
   const selectedObjectName = panelsProps.objectState?.info?.name;
@@ -88,7 +93,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
   const handleSelectTab = (tab: RightSidebarTabType) => {
     setCurrentTab(tab);
     onTabChange?.(tab);
-    if (collapsed) setCollapsed(false);
+    if (collapsed) updateCollapsed(false);
   };
 
   if (collapsed) {
@@ -97,7 +102,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
         <Tooltip title="展开检查器" placement="left">
           <button
             className="inspector-collapse-btn"
-            onClick={() => setCollapsed(false)}
+            onClick={() => updateCollapsed(false)}
             aria-label="展开检查器"
           >
             <MenuFoldOutlined />
@@ -140,7 +145,7 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
           <Tooltip title="收起检查器" placement="left">
             <button
               className="inspector-collapse-btn"
-              onClick={() => setCollapsed(true)}
+              onClick={() => updateCollapsed(true)}
               aria-label="收起检查器"
             >
               <MenuUnfoldOutlined />

@@ -24,6 +24,7 @@ import {
   Select,
   Tag,
   Checkbox,
+  Tooltip,
 } from 'antd';
 import type { MenuProps } from 'antd';
 import {
@@ -40,6 +41,7 @@ import {
   PlusOutlined,
   UploadOutlined,
   DownloadOutlined,
+  MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import * as THREE from 'three';
 import {
@@ -224,6 +226,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   const [cleanMode, setCleanMode] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(DEFAULT_BOTTOM_HEIGHT);
   const [bottomPanelCollapsed, setBottomPanelCollapsed] = useState(false);
+  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
   const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTabType>('scene');
   const [bottomPanelType, setBottomPanelType] = useState<BottomPanelType>('assets');
   const [importPanelVisible, setImportPanelVisible] = useState(false);
@@ -2855,9 +2859,80 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     ? findNodeById(sceneNodes, isolatedNodeId)?.name || isolatedNodeId
     : null;
 
+  // 全屏画布 + 四周悬浮岛安全区动态计算（随左右/底部折叠与纯净/预览模式自动避让）
+  const showSideIslands = !cleanMode && !previewMode;
+  const hudTopPx = 64;
+  const hudLeftPx = !showSideIslands ? 14 : leftSidebarCollapsed ? 58 : 264;
+  const hudRightPx = !showSideIslands ? 14 : rightSidebarCollapsed ? 60 : 328;
+  const hudBottomPx = !showSideIslands ? 14 : effectiveBottomHeight + 20;
+
+  const hudCssVars = {
+    '--hud-top': `${hudTopPx}px`,
+    '--hud-left': `${hudLeftPx}px`,
+    '--hud-right': `${hudRightPx}px`,
+    '--hud-bottom': `${hudBottomPx}px`,
+  } as React.CSSProperties;
+
+  const gizmoRightMargin = !showSideIslands ? 56 : rightSidebarCollapsed ? 96 : 364;
+  const gizmoTopMargin = 104;
+
   return (
-    <div className="project-page">
-      <div className="project-layout">
+    <div className="project-page" style={hudCssVars}>
+      {/* Layer 0：恒定全屏 3D 渲染画布（拖拽底部抽屉或折叠左右栏对 3D 视口零干扰、零重绘） */}
+      <div className="editor-fullscreen-canvas">
+        <Canvas3D
+          width="100%"
+          height="100%"
+          backgroundColor={sceneConfig.background?.color || '#16181d'}
+          cleanMode={cleanMode}
+          scene3DService={scene3DService}
+          cameraControlRef={cameraControlRef}
+          onTransformChange={refreshSelectedObjectState}
+          onTransformCommit={handleViewportTransformCommit}
+          onFocusSelected={() => handleFocusNode()}
+          shadingMode={shadingMode}
+          onShadingModeChange={setShadingMode}
+          interactionMode={interactionMode}
+          onInteractionModeChange={(mode) => {
+            setInteractionMode(mode);
+            if (mode !== 'measure') setMeasurePoints([]);
+          }}
+          bookmarks={bookmarks}
+          onSaveBookmark={handleSaveBookmark}
+          onSelectBookmark={handleSelectBookmark}
+          onDeleteBookmark={handleDeleteBookmark}
+          onPlayBookmarkTour={handlePlayBookmarkTour}
+          hotspots={hotspots}
+          activeHotspotId={activeHotspotId}
+          onSelectHotspot={handleSelectHotspot}
+          onDeleteHotspot={handleDeleteHotspot}
+          onSurfacePick={handleSurfacePick}
+          measurePoints={measurePoints}
+          onClearMeasure={() => setMeasurePoints([])}
+          isolatedNodeName={isolatedNodeName}
+          onExitIsolate={() => dispatch(setIsolatedNode(null))}
+          recordingProgress={recordingProgress}
+          exportRef={viewportExportRef}
+          onDropFiles={handleCanvasDropFiles}
+          viewportContextMenu={viewportContextMenu}
+          previewMode={previewMode}
+          onExitPreviewMode={handleTogglePreviewMode}
+          interactions={interactions}
+          activeInteractionIds={activeInteractionIds}
+          onPreviewClick={handlePreviewClick}
+          onPreviewHover={handlePreviewHover}
+          keyframeTracks={keyframeTracks}
+          keyframeTime={keyframeTime}
+          keyframeDuration={keyframeDuration}
+          keyframePlaying={keyframePlaying}
+          onKeyframeTimeTick={setKeyframeTime}
+          gizmoRightMargin={gizmoRightMargin}
+          gizmoTopMargin={gizmoTopMargin}
+        />
+      </div>
+
+      {/* 浮岛 1：顶部悬浮工具栏 */}
+      <div className="hud-island hud-island-top">
         <Toolbar
           projectTitle={projectTitle}
           onTitleChange={(val) => {
@@ -2907,163 +2982,129 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           onExportGLTF={handleExportGLTF}
           onExportJSON={handleExportJSON}
         />
+      </div>
 
-        <div className="layout-main">
-          {!cleanMode && !previewMode && (
-            <div className="layout-sidebar">
-              <SceneTree
-                sceneData={sceneNodes}
-                selectedNodeId={selectedNodeId || ''}
-                selectedNodeIds={selectedNodeIds}
-                isolatedNodeId={isolatedNodeId}
-                onNodeSelect={handleOutlinerSelect}
-                onNodeVisibilityChange={handleNodeVisibilityToggle}
-                onNodeLockToggle={handleToggleLock}
-                onNodeIsolateToggle={handleToggleIsolate}
-                onNodeFocus={handleFocusNode}
-                onNodeDuplicate={handleDuplicateNode}
-                onNodeDelete={handleDeleteNode}
-                onNodeRename={handleRenameNode}
-                onAddBuiltinObject={handleAddBuiltinObject}
-                onNodeDrop={handleNodeDrop}
-                onGroupSelected={handleGroupSelected}
-                onUngroupNode={handleUngroupNode}
-                onAlignSelected={handleAlignSelected}
-                onBatchDelete={handleBatchDelete}
-              />
-            </div>
-          )}
-
-          <div className="layout-center">
-            <div className="canvas-container">
-              <Canvas3D
-                width="100%"
-                height="100%"
-                backgroundColor={sceneConfig.background?.color || '#16181d'}
-                cleanMode={cleanMode}
-                scene3DService={scene3DService}
-                cameraControlRef={cameraControlRef}
-                onTransformChange={refreshSelectedObjectState}
-                onTransformCommit={handleViewportTransformCommit}
-                onFocusSelected={() => handleFocusNode()}
-                shadingMode={shadingMode}
-                onShadingModeChange={setShadingMode}
-                interactionMode={interactionMode}
-                onInteractionModeChange={(mode) => {
-                  setInteractionMode(mode);
-                  if (mode !== 'measure') setMeasurePoints([]);
-                }}
-                bookmarks={bookmarks}
-                onSaveBookmark={handleSaveBookmark}
-                onSelectBookmark={handleSelectBookmark}
-                onDeleteBookmark={handleDeleteBookmark}
-                onPlayBookmarkTour={handlePlayBookmarkTour}
-                hotspots={hotspots}
-                activeHotspotId={activeHotspotId}
-                onSelectHotspot={handleSelectHotspot}
-                onDeleteHotspot={handleDeleteHotspot}
-                onSurfacePick={handleSurfacePick}
-                measurePoints={measurePoints}
-                onClearMeasure={() => setMeasurePoints([])}
-                isolatedNodeName={isolatedNodeName}
-                onExitIsolate={() => dispatch(setIsolatedNode(null))}
-                recordingProgress={recordingProgress}
-                exportRef={viewportExportRef}
-                onDropFiles={handleCanvasDropFiles}
-                viewportContextMenu={viewportContextMenu}
-                previewMode={previewMode}
-                onExitPreviewMode={handleTogglePreviewMode}
-                interactions={interactions}
-                activeInteractionIds={activeInteractionIds}
-                onPreviewClick={handlePreviewClick}
-                onPreviewHover={handlePreviewHover}
-                keyframeTracks={keyframeTracks}
-                keyframeTime={keyframeTime}
-                keyframeDuration={keyframeDuration}
-                keyframePlaying={keyframePlaying}
-                onKeyframeTimeTick={setKeyframeTime}
-              />
-            </div>
-
-            {!cleanMode && !previewMode && (
-              <ResizablePanel
-                initialHeight={effectiveBottomHeight}
-                minHeight={COLLAPSED_BOTTOM_HEIGHT}
-                maxHeight={360}
-                position="bottom"
-                onHeightChange={(h) => {
-                  if (h <= COLLAPSED_BOTTOM_HEIGHT + 8) {
-                    setBottomPanelCollapsed(true);
-                  } else {
-                    setBottomPanelCollapsed(false);
-                    setBottomPanelHeight(h);
-                  }
-                }}
+      {/* 浮岛 2：左侧悬浮场景大纲（可一键收起） */}
+      {showSideIslands && (
+        <div className={`hud-island hud-island-left ${leftSidebarCollapsed ? 'is-collapsed' : ''}`}>
+          {leftSidebarCollapsed ? (
+            <Tooltip title="展开场景大纲" placement="right">
+              <button
+                type="button"
+                className="left-island-expand-btn"
+                onClick={() => setLeftSidebarCollapsed(false)}
+                aria-label="展开场景大纲"
               >
-                <BottomPanel
-                  defaultActiveType={bottomPanelType}
-                  onTypeChange={setBottomPanelType}
-                  height={effectiveBottomHeight}
-                  isCollapsed={bottomPanelCollapsed}
-                  onToggleCollapse={() => setBottomPanelCollapsed((v) => !v)}
-                  logs={logs}
-                  hasSelectedObject={hasSelectedObject}
-                  onAddBuiltinObject={handleAddBuiltinObject}
-                  onApplyMaterialPreset={handleApplyMaterialPreset}
-                  onOpenImport={() => setImportPanelVisible(true)}
-                  onOpenTextModal={() => setTextModalOpen(true)}
-                  onOpenSVGModal={() => setSvgModalOpen(true)}
-                  onAddBuiltinSVG={handleAddBuiltinSVG}
-                  onAddSceneLight={handleAddSceneLight}
-                  animations={panelsProps.animationState?.animations || []}
-                  selectedAnimationId={panelsProps.animationState?.selectedAnimationId}
-                  playbackSpeed={panelsProps.animationState?.playbackConfig?.playbackSpeed || 1}
-                  onSelectAnimation={panelsProps.onAnimationSelect}
-                  onAnimationPlay={handleRealAnimationPlay}
-                  onAnimationPause={handleRealAnimationPause}
-                  onAnimationStop={handleRealAnimationStop}
-                  onAnimationDelete={panelsProps.onAnimationDelete}
-                  onProgressChange={handleRealProgressChange}
-                  onSpeedChange={handleRealSpeedChange}
-                  onCreateTurntableAnimation={handleCreateTurntableAnimation}
-                  onClearLogs={() => dispatch(clearLogs())}
-                  keyframeTracks={keyframeTracks}
-                  keyframeTime={keyframeTime}
-                  keyframeDuration={keyframeDuration}
-                  keyframePlaying={keyframePlaying}
-                  onKeyframeTimeChange={(t) => {
-                    setKeyframePlaying(false);
-                    setKeyframeTime(t);
-                  }}
-                  onKeyframeDurationChange={setKeyframeDuration}
-                  onKeyframePlayToggle={() => setKeyframePlaying((p) => !p)}
-                  onKeyframeStop={() => {
-                    setKeyframePlaying(false);
-                    setKeyframeTime(0);
-                  }}
-                  onAddKeyframe={handleAddKeyframe}
-                  onDeleteKeyframe={handleDeleteKeyframe}
-                  onKeyframeEasingChange={handleKeyframeEasingChange}
-                />
-              </ResizablePanel>
-            )}
-          </div>
-
-          {!cleanMode && !previewMode && (
-            <div className="layout-right">
-              <RightSidebar
-                activeTab={rightSidebarTab}
-                onTabChange={setRightSidebarTab}
-                visible={true}
-                width={308}
-                collapsible={true}
-                defaultCollapsed={false}
-                panelsProps={enhancedPanelsProps}
-              />
-            </div>
+                <MenuUnfoldOutlined />
+              </button>
+            </Tooltip>
+          ) : (
+            <SceneTree
+              sceneData={sceneNodes}
+              selectedNodeId={selectedNodeId || ''}
+              selectedNodeIds={selectedNodeIds}
+              isolatedNodeId={isolatedNodeId}
+              onNodeSelect={handleOutlinerSelect}
+              onNodeVisibilityChange={handleNodeVisibilityToggle}
+              onNodeLockToggle={handleToggleLock}
+              onNodeIsolateToggle={handleToggleIsolate}
+              onNodeFocus={handleFocusNode}
+              onNodeDuplicate={handleDuplicateNode}
+              onNodeDelete={handleDeleteNode}
+              onNodeRename={handleRenameNode}
+              onAddBuiltinObject={handleAddBuiltinObject}
+              onNodeDrop={handleNodeDrop}
+              onGroupSelected={handleGroupSelected}
+              onUngroupNode={handleUngroupNode}
+              onAlignSelected={handleAlignSelected}
+              onBatchDelete={handleBatchDelete}
+              onCollapsePanel={() => setLeftSidebarCollapsed(true)}
+            />
           )}
         </div>
-      </div>
+      )}
+
+      {/* 浮岛 3：底部悬浮抽屉（居中悬浮在左右栏之间，拖拽调整高度绝不触发 3D 画布重绘） */}
+      {showSideIslands && (
+        <div className="hud-island hud-island-bottom">
+          <ResizablePanel
+            initialHeight={effectiveBottomHeight}
+            minHeight={COLLAPSED_BOTTOM_HEIGHT}
+            maxHeight={360}
+            position="bottom"
+            onHeightChange={(h) => {
+              if (h <= COLLAPSED_BOTTOM_HEIGHT + 8) {
+                setBottomPanelCollapsed(true);
+              } else {
+                setBottomPanelCollapsed(false);
+                setBottomPanelHeight(h);
+              }
+            }}
+          >
+            <BottomPanel
+              defaultActiveType={bottomPanelType}
+              onTypeChange={setBottomPanelType}
+              height={effectiveBottomHeight}
+              isCollapsed={bottomPanelCollapsed}
+              onToggleCollapse={() => setBottomPanelCollapsed((v) => !v)}
+              logs={logs}
+              hasSelectedObject={hasSelectedObject}
+              onAddBuiltinObject={handleAddBuiltinObject}
+              onApplyMaterialPreset={handleApplyMaterialPreset}
+              onOpenImport={() => setImportPanelVisible(true)}
+              onOpenTextModal={() => setTextModalOpen(true)}
+              onOpenSVGModal={() => setSvgModalOpen(true)}
+              onAddBuiltinSVG={handleAddBuiltinSVG}
+              onAddSceneLight={handleAddSceneLight}
+              animations={panelsProps.animationState?.animations || []}
+              selectedAnimationId={panelsProps.animationState?.selectedAnimationId}
+              playbackSpeed={panelsProps.animationState?.playbackConfig?.playbackSpeed || 1}
+              onSelectAnimation={panelsProps.onAnimationSelect}
+              onAnimationPlay={handleRealAnimationPlay}
+              onAnimationPause={handleRealAnimationPause}
+              onAnimationStop={handleRealAnimationStop}
+              onAnimationDelete={panelsProps.onAnimationDelete}
+              onProgressChange={handleRealProgressChange}
+              onSpeedChange={handleRealSpeedChange}
+              onCreateTurntableAnimation={handleCreateTurntableAnimation}
+              onClearLogs={() => dispatch(clearLogs())}
+              keyframeTracks={keyframeTracks}
+              keyframeTime={keyframeTime}
+              keyframeDuration={keyframeDuration}
+              keyframePlaying={keyframePlaying}
+              onKeyframeTimeChange={(t) => {
+                setKeyframePlaying(false);
+                setKeyframeTime(t);
+              }}
+              onKeyframeDurationChange={setKeyframeDuration}
+              onKeyframePlayToggle={() => setKeyframePlaying((p) => !p)}
+              onKeyframeStop={() => {
+                setKeyframePlaying(false);
+                setKeyframeTime(0);
+              }}
+              onAddKeyframe={handleAddKeyframe}
+              onDeleteKeyframe={handleDeleteKeyframe}
+              onKeyframeEasingChange={handleKeyframeEasingChange}
+            />
+          </ResizablePanel>
+        </div>
+      )}
+
+      {/* 浮岛 4：右侧悬浮上下文检查器 */}
+      {showSideIslands && (
+        <div className="hud-island hud-island-right">
+          <RightSidebar
+            activeTab={rightSidebarTab}
+            onTabChange={setRightSidebarTab}
+            visible={true}
+            width={308}
+            collapsible={true}
+            defaultCollapsed={false}
+            onCollapseChange={setRightSidebarCollapsed}
+            panelsProps={enhancedPanelsProps}
+          />
+        </div>
+      )}
 
       <ImportPanel
         visible={importPanelVisible}

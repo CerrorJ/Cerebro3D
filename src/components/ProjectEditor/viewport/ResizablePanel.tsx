@@ -1,13 +1,12 @@
+/**
+ * 可调整高度面板容器（ResizablePanel）
+ * 修复：拖动触发父组件重渲染导致 onHeightChange 引用变化、useEffect 提前移除 mouseup 监听器，
+ * 从而让 `.dragging` 永久残留并锁死 `pointer-events: none` 的严重 Bug。
+ */
+
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import type { ResizablePanelProps } from './types';
 import './styles/ResizablePanel.scss';
-
-/**
- * ResizablePanel组件
- * 可调整大小的面板容器，支持拖拽调整高度
- * @author Cerror
- * @since 2025-07-08
- */
 
 const ResizablePanel: React.FC<ResizablePanelProps> = ({
   children,
@@ -15,93 +14,89 @@ const ResizablePanel: React.FC<ResizablePanelProps> = ({
   minHeight = 0,
   maxHeight = 300,
   position = 'bottom',
-  onHeightChange
+  onHeightChange,
 }) => {
   const [height, setHeight] = useState(initialHeight);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const onHeightChangeRef = useRef(onHeightChange);
+  onHeightChangeRef.current = onHeightChange;
+
+  const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setHeight(initialHeight);
-  }, [initialHeight]);
-  const [isDragging, setIsDragging] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const startPosRef = useRef<number>(0);
-  const startHeightRef = useRef<number>(0);
+    if (!isDragging) {
+      setHeight(initialHeight);
+    }
+  }, [initialHeight, isDragging]);
 
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    const deltaY = position === 'bottom' 
-      ? startPosRef.current - e.clientY  // 底部面板：向上拖拽增加高度
-      : e.clientY - startPosRef.current; // 顶部面板：向下拖拽增加高度
-
-    const newHeight = Math.max(
-      minHeight,
-      Math.min(maxHeight, startHeightRef.current + deltaY)
-    );
-
-
-    setHeight(newHeight);
-    onHeightChange?.(newHeight);
-  }, [position, minHeight, maxHeight, onHeightChange]);
-
-  const handleMouseUp = useCallback(() => {
-    setIsDragging(false);
-    document.removeEventListener('mousemove', handleMouseMove);
-    document.removeEventListener('mouseup', handleMouseUp);
-    document.body.classList.remove('resizing');
-  }, [handleMouseMove]);
-
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-
-    setIsDragging(true);
-    startPosRef.current = e.clientY;
-    startHeightRef.current = height;
-    
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-    document.body.classList.add('resizing');
-    
-    // 防止文本选择
-    e.preventDefault();
-  }, [height, handleMouseMove, handleMouseUp]);
-
-  // 双击重置高度
-  const handleDoubleClick = useCallback(() => {
-    setHeight(initialHeight);
-    onHeightChange?.(initialHeight);
-  }, [initialHeight, onHeightChange]);
-
-  // 组件卸载时清理事件监听器
+  // 仅在组件卸载时清理可能残留的全局拖拽监听
   useEffect(() => {
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-      document.body.classList.remove('resizing');
+      cleanupRef.current?.();
+      cleanupRef.current = null;
     };
-  }, [handleMouseMove, handleMouseUp]);
+  }, []);
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      cleanupRef.current?.();
+
+      const startY = e.clientY;
+      const startHeight = height;
+
+      setIsDragging(true);
+      document.body.classList.add('resizing');
+
+      const onMove = (ev: MouseEvent) => {
+        const deltaY = position === 'bottom' ? startY - ev.clientY : ev.clientY - startY;
+        const nextHeight = Math.max(minHeight, Math.min(maxHeight, startHeight + deltaY));
+        setHeight(nextHeight);
+        onHeightChangeRef.current?.(nextHeight);
+      };
+
+      const finishDrag = () => {
+        setIsDragging(false);
+        document.body.classList.remove('resizing');
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', finishDrag);
+        window.removeEventListener('blur', finishDrag);
+        cleanupRef.current = null;
+      };
+
+      cleanupRef.current = finishDrag;
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', finishDrag);
+      window.addEventListener('blur', finishDrag);
+    },
+    [height, position, minHeight, maxHeight]
+  );
+
+  const handleDoubleClick = useCallback(() => {
+    setHeight(initialHeight);
+    onHeightChangeRef.current?.(initialHeight);
+  }, [initialHeight]);
 
   return (
-    <div 
-      ref={panelRef}
+    <div
       className={`resizable-panel resizable-panel--${position} ${isDragging ? 'dragging' : ''}`}
       style={{ height: `${height}px` }}
     >
-      <div 
+      <div
         className="resizer"
         onMouseDown={handleMouseDown}
         onDoubleClick={handleDoubleClick}
         title="拖拽调整高度，双击重置"
       >
         <div className="resizer-handle">
-          <div className="resizer-line"></div>
-          <div className="resizer-line"></div>
-          <div className="resizer-line"></div>
+          <div className="resizer-line" />
         </div>
       </div>
-      
-      <div className="panel-content">
-        {children}
-      </div>
+
+      <div className="panel-content">{children}</div>
     </div>
   );
 };
 
-export default ResizablePanel; 
+export default ResizablePanel;

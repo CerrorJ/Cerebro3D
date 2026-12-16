@@ -62,6 +62,8 @@ export interface RightSidebarProps {
   collapsible?: boolean;
   // 默认折叠状态
   defaultCollapsed?: boolean;
+  // 折叠状态变化回调
+  onCollapseChange?: (collapsed: boolean) => void;
   // 面板属性（从外部传入）
   panelsProps?: Record<string, any>;
   // 其他额外属性

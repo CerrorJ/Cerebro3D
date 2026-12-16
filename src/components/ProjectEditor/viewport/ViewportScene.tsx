@@ -65,6 +65,8 @@ export interface ProViewportSceneProps extends ViewportSceneProps {
   keyframeDuration?: number;
   keyframePlaying?: boolean;
   onKeyframeTimeTick?: (nextTime: number) => void;
+  gizmoRightMargin?: number;
+  gizmoTopMargin?: number;
 }
 
 const ViewportScene: React.FC<ProViewportSceneProps> = ({
@@ -104,6 +106,8 @@ const ViewportScene: React.FC<ProViewportSceneProps> = ({
   keyframeDuration = 6,
   keyframePlaying = false,
   onKeyframeTimeTick,
+  gizmoRightMargin = 56,
+  gizmoTopMargin = 56,
 }) => {
   const { nodes: sceneNodes, selectedNodeId, sceneConfig } = useAppSelector((state) => state.scene);
   const cameraConfig = useAppSelector((state) => state.camera.config);
@@ -413,7 +417,11 @@ const ViewportScene: React.FC<ProViewportSceneProps> = ({
             onEnd={handleCameraChange}
           />
 
-          <GizmoHelper alignment="top-right" margin={[56, 56]} renderPriority={1}>
+          <GizmoHelper
+            alignment="top-right"
+            margin={[gizmoRightMargin, gizmoTopMargin]}
+            renderPriority={1}
+          >
             <GizmoViewport
               axisColors={['#ef4444', '#22c55e', '#3b82f6']}
               labelColor="#e8eaef"

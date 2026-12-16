@@ -1,71 +1,139 @@
 /**
- * 3D 编辑器主工作区布局样式 - Neutral Dark Studio
- * 彻底移除旧版深蓝渐变与青色发光边框，回归纯正专业 DCC 视觉层次
+ * 3D 编辑器主工作区布局样式 — 全屏 3D 渲染画布 + 四周悬浮毛玻璃工作岛（Spline / Figma UI3 风格）
+ * 核心架构优势：
+ * - WebGL Canvas 恒定全屏（100vw × 100vh），拖拽底部抽屉或折叠左右栏对 3D 渲染零干扰、零重绘、零闪烁
+ * - 四周悬浮岛采用深色高对比毛玻璃 + 10px 呼吸边距 + 1px 细腻描边
+ * - 视口控制条、状态条、遥测数据与右上角 3D 坐标轴全部根据 --hud-* 安全区变量自动避让
  */
 
 .project-page {
+  position: relative;
   height: 100vh;
   width: 100vw;
   background: var(--studio-bg-app);
   color: var(--studio-text);
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
 
-  .project-layout {
-    flex: 1;
-    min-height: 0;
+  /* 1. Layer 0：全屏恒定 3D 渲染舞台 */
+  .editor-fullscreen-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background: #14161b;
+  }
+
+  /* 公共浮岛毛玻璃材质规范 */
+  .hud-island {
+    background: rgba(20, 22, 27, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.085);
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+  }
+
+  /* 2. 顶部悬浮工具栏岛 */
+  .hud-island-top {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    height: 44px;
+    z-index: 30;
+
+    .studio-toolbar {
+      height: 100%;
+      background: transparent;
+      border-bottom: none;
+    }
+  }
+
+  /* 3. 左侧悬浮场景大纲岛（支持一键收起为极简按钮） */
+  .hud-island-left {
+    position: fixed;
+    top: 64px;
+    left: 10px;
+    bottom: 10px;
+    width: 244px;
+    z-index: 25;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    transition: width 0.18s ease, height 0.18s ease;
 
-    .layout-main {
-      flex: 1;
-      min-height: 0;
+    &.is-collapsed {
+      bottom: auto;
+      width: 38px;
+      height: 38px;
       display: flex;
-      overflow: hidden;
+      align-items: center;
+      justify-content: center;
+    }
 
-      .layout-sidebar {
-        width: 244px;
-        min-width: 210px;
-        max-width: 320px;
-        height: 100%;
-        background: var(--studio-bg-panel);
-        border-right: 1px solid var(--studio-border-subtle);
-        overflow: hidden;
-        flex-shrink: 0;
+    .scene-tree {
+      height: 100%;
+      width: 100%;
+      background: transparent;
+      border-right: none;
+    }
+
+    .left-island-expand-btn {
+      width: 100%;
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: var(--studio-text-secondary);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--studio-text);
       }
+    }
+  }
 
-      .layout-center {
-        flex: 1;
-        min-width: 0;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-        position: relative;
-        background: var(--studio-bg-app);
+  /* 4. 右侧悬浮属性检查器岛 */
+  .hud-island-right {
+    position: fixed;
+    top: 64px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 25;
+    display: flex;
 
-        .canvas-container {
-          flex: 1;
-          min-height: 0;
-          position: relative;
-          overflow: hidden;
-          background: #14161b;
-        }
-      }
+    .studio-inspector {
+      height: 100%;
+      background: transparent;
+      border-left: none;
+    }
+  }
 
-      .layout-right {
-        display: flex;
-        height: 100%;
-        flex-shrink: 0;
-      }
+  /* 5. 底部悬浮抽屉岛（居中悬浮于左右两栏之间，绝不互相遮挡） */
+  .hud-island-bottom {
+    position: fixed;
+    bottom: 10px;
+    left: var(--hud-left, 264px);
+    right: var(--hud-right, 328px);
+    z-index: 24;
+    transition: left 0.18s ease, right 0.18s ease;
+
+    .resizable-panel {
+      background: transparent;
+      border-top: none;
+    }
+
+    .studio-bottom-panel {
+      background: transparent;
     }
   }
 }
 
 @media (max-width: 1024px) {
-  .project-page .project-layout .layout-main .layout-sidebar {
+  .project-page .hud-island-left:not(.is-collapsed) {
     width: 204px;
-    min-width: 180px;
   }
 }

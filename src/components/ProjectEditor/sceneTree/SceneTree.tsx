@@ -23,6 +23,7 @@ import {
   EditOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  LeftOutlined,
   CodeSandboxOutlined,
   GroupOutlined,
   UngroupOutlined,
@@ -57,6 +58,7 @@ const SceneTree: React.FC<SceneTreeProps> = ({
   onUngroupNode,
   onAlignSelected,
   onBatchDelete,
+  onCollapsePanel,
 }) => {
   const [searchValue, setSearchValue] = useState<string>('');
   const [expandedKeys, setExpandedKeys] = useState<React.Key[]>(['scene']);
@@ -522,6 +524,17 @@ const SceneTree: React.FC<SceneTreeProps> = ({
               {isAllExpanded ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
             </button>
           </Tooltip>
+          {onCollapsePanel && (
+            <Tooltip title="收起大纲面板">
+              <button
+                className="outliner-tool-btn"
+                onClick={onCollapsePanel}
+                aria-label="收起大纲面板"
+              >
+                <LeftOutlined />
+              </button>
+            </Tooltip>
+          )}
         </div>
       </div>
 

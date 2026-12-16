@@ -42,4 +42,5 @@ export interface SceneTreeProps {
   onUngroupNode?: (nodeId: string) => void;
   onAlignSelected?: (mode: AlignMode) => void;
   onBatchDelete?: () => void;
+  onCollapsePanel?: () => void;
 }

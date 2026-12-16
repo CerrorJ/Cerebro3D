@@ -69,6 +69,8 @@ export interface ProCanvas3DProps extends Canvas3DProps {
   keyframeDuration?: number;
   keyframePlaying?: boolean;
   onKeyframeTimeTick?: (nextTime: number) => void;
+  gizmoRightMargin?: number;
+  gizmoTopMargin?: number;
 }
 
 const Canvas3D: React.FC<ProCanvas3DProps> = ({
@@ -117,6 +119,8 @@ const Canvas3D: React.FC<ProCanvas3DProps> = ({
   keyframeDuration = 6,
   keyframePlaying = false,
   onKeyframeTimeTick,
+  gizmoRightMargin = 56,
+  gizmoTopMargin = 56,
 }) => {
   const prefs = loadPreferences();
 
@@ -414,6 +418,8 @@ const Canvas3D: React.FC<ProCanvas3DProps> = ({
         keyframeDuration={keyframeDuration}
         keyframePlaying={keyframePlaying}
         onKeyframeTimeTick={onKeyframeTimeTick}
+        gizmoRightMargin={gizmoRightMargin}
+        gizmoTopMargin={gizmoTopMargin}
       />
 
       {!cleanMode && !previewMode && (
