@@ -137,3 +137,81 @@
     width: 204px;
   }
 }
+
+/* 空白场景 V1 首次使用 4 步主流程引导条 */
+.editor-onboarding-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--hud-bottom, 54px) + 52px);
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(20, 23, 30, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+  font-size: 11px;
+  color: var(--studio-text-secondary);
+  white-space: nowrap;
+
+  .onboarding-step {
+    color: var(--studio-text);
+    font-weight: 500;
+  }
+
+  .onboarding-arrow {
+    color: var(--studio-text-muted);
+  }
+
+  .onboarding-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 6px;
+    padding-left: 10px;
+    border-left: 1px solid var(--studio-border-subtle);
+  }
+
+  .onboarding-close {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    color: var(--studio-text-muted);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--studio-text);
+    }
+  }
+}
+
+/* 窄屏（< 768px）清晰无遮挡预览提示条 */
+.editor-mobile-preview-pill {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 14px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(20, 22, 28, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  color: var(--studio-text-secondary);
+  pointer-events: none;
+}

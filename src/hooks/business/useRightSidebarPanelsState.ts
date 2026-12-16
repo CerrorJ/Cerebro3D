@@ -808,9 +808,11 @@ export const useRightSidebarPanelsState = (
         if (changes.type && currentMat && currentMat.type !== changes.type) {
           const nextMat = createMaterialByType(changes.type, currentMat);
           mesh.material = nextMat;
+          mesh.userData = { ...mesh.userData, __materialEdited: true, __materialReplaced: true };
           nextMat.needsUpdate = true;
         } else if (changes.name !== undefined && currentMat) {
           currentMat.name = changes.name;
+          mesh.userData = { ...mesh.userData, __materialEdited: true };
         }
       });
       record(`更新材质信息`, 'modify', 'material');
@@ -910,6 +912,7 @@ export const useRightSidebarPanelsState = (
           return m;
         });
         mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
+        mesh.userData = { ...mesh.userData, __materialEdited: true };
       });
       onSceneMutated?.();
     },
@@ -989,6 +992,13 @@ export const useRightSidebarPanelsState = (
       const rep = materialState.textures.diffuse.repeat || { x: 2, y: 2 };
       const ok = applyProceduralTextureToObject(selectedObject3D, presetId, rep.x || 2, rep.y || 2);
       if (ok) {
+        collectMeshes(selectedObject3D).forEach((mesh) => {
+          mesh.userData = {
+            ...mesh.userData,
+            __materialEdited: true,
+            __proceduralTextureId: presetId,
+          };
+        });
         refreshSelectedObjectState();
         record(`应用离线程序化纹理：${presetId}`, 'modify', 'material');
         onSceneMutated?.();
@@ -1016,6 +1026,7 @@ export const useRightSidebarPanelsState = (
           if (changes.wireframe !== undefined && 'wireframe' in m) m.wireframe = changes.wireframe;
           m.needsUpdate = true;
         });
+        mesh.userData = { ...mesh.userData, __materialEdited: true };
       });
       onSceneMutated?.();
     },

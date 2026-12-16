@@ -163,3 +163,27 @@
     padding: 0 4px;
   }
 }
+
+@media (max-width: 768px) {
+  .studio-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 0 8px;
+
+    &__center {
+      display: none;
+    }
+  }
+
+  .toolbar-brand-icon,
+  .toolbar-save-badge,
+  .toolbar-desktop-only {
+    display: none !important;
+  }
+
+  .toolbar-title-input.ant-input {
+    width: 100%;
+    max-width: 150px;
+    font-size: 12px;
+  }
+}

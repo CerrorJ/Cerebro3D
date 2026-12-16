@@ -99,9 +99,12 @@ import {
   resetToDefaults as resetLightingDefaults,
 } from '@/store/slices/lightingSlice';
 import { updatePostProcessingConfig } from '@/store/slices/postProcessingSlice';
+import { updateCameraConfig } from '@/store/slices/cameraSlice';
+import { updateRendererConfig } from '@/store/slices/rendererSlice';
 import { DEFAULT_POST_PROCESSING_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/PostProcessing.constants';
 import { DEFAULT_WEATHER_CONFIG } from '@/components/ProjectEditor/rightPanels/constants/WeatherConfig.constants';
 import { clearHistory, clearLogs } from '@/store/slices/historySlice';
+import { fixModelMaterials } from '@/hooks/three/utils/threeUtils';
 import type { FileImportResult } from '@/hooks/three/types';
 import type {
   AnimationItem,
@@ -118,21 +121,22 @@ import {
 } from '@/services/primitiveFactory';
 import { HDRI_PRESETS, type HdriPresetId } from '@/services/hdriPresets';
 import { getTemplateById, type TemplateId } from '@/services/sceneTemplates';
-import { loadTemplateGlbModel } from '@/services/glbShowcaseLoader';
+import { loadTemplateGlbModel, wrapAndNormalizeGlbObject } from '@/services/glbShowcaseLoader';
 import {
   createPresetAnimationClip,
   type AnimationPresetKind,
 } from '@/services/animationPresets';
 import {
   getProjectById,
-  upsertProject,
+  upsertProjectSafe,
   loadPreferences,
   type StudioProject,
   type SerializedObject,
 } from '@/services/projectStorage';
 import {
-  serializeSceneSnapshot,
   serializeSceneSnapshotAsync,
+  serializePortableSnapshotAsync,
+  applySerializedMaterialOverrides,
   exportSceneToGLTF,
   exportSceneToJSON,
   captureViewportDataURL,
@@ -199,7 +203,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
 
   const {
     nodes: sceneNodes,
@@ -231,10 +235,22 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   const [isDirty, setIsDirty] = useState(false);
   const [lastSavedText, setLastSavedText] = useState('已就绪');
   const [cleanMode, setCleanMode] = useState(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const [showOnboardingGuide, setShowOnboardingGuide] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(DEFAULT_BOTTOM_HEIGHT);
-  const [bottomPanelCollapsed, setBottomPanelCollapsed] = useState(false);
-  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState(false);
-  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false);
+  const [bottomPanelCollapsed, setBottomPanelCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const bootstrapDoneRef = useRef(false);
+  const lastConfigSigRef = useRef<string | null>(null);
   const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTabType>('scene');
   const [bottomPanelType, setBottomPanelType] = useState<BottomPanelType>('assets');
   const [importPanelVisible, setImportPanelVisible] = useState(false);
@@ -510,10 +526,15 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         setProjectTitle(stored.title);
       }
 
+      bootstrapDoneRef.current = false;
+      lastConfigSigRef.current = null;
+
       if (stored?.snapshot && Array.isArray(stored.snapshot.objects)) {
         const snap = stored.snapshot;
         if (snap.sceneConfig) dispatch(updateSceneConfig(snap.sceneConfig));
         if (snap.lightingConfig) dispatch(updateLightingConfig(snap.lightingConfig));
+        if (snap.cameraConfig) dispatch(updateCameraConfig(snap.cameraConfig));
+        if (snap.rendererConfig) dispatch(updateRendererConfig(snap.rendererConfig));
         if (snap.weatherConfig) dispatch(updateWeatherConfig(snap.weatherConfig));
         if (snap.postProcessingConfig) {
           dispatch(updatePostProcessingConfig(snap.postProcessingConfig));
@@ -524,9 +545,20 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         setKeyframeTracks((snap.keyframes as ObjectKeyframeTrack[]) || []);
         setVariants((snap.variants as SceneVariant[]) || []);
 
+        if (snap.cameraConfig?.transform?.position && snap.cameraConfig?.transform?.target) {
+          const camPos = snap.cameraConfig.transform.position;
+          const camTgt = snap.cameraConfig.transform.target;
+          setTimeout(() => {
+            cameraControlRef.current?.setCameraPose(camPos, camTgt);
+          }, 140);
+        }
+
         let restoredCount = 0;
+        const failedExternalModels: string[] = [];
+
         for (const item of snap.objects as SerializedObject[]) {
           let obj: THREE.Object3D | null = null;
+          let restoredClips: THREE.AnimationClip[] = [];
 
           if (item.userData?.isSceneLight && item.userData?.lightKind) {
             obj = createSceneLightObject(
@@ -544,20 +576,32 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             if (buffer) {
               try {
                 const parsed = await parseGLBBufferToObject3D(buffer);
-                obj = parsed.object;
-                obj.name = item.name;
+                restoredClips = parsed.animations || [];
+                const targetSize = item.userData?.externalModelTargetSize;
+                if (typeof targetSize === 'number' && targetSize > 0) {
+                  obj = wrapAndNormalizeGlbObject(parsed.object, item.name, targetSize, {
+                    ...item.userData,
+                    __originalGlbBuffer: parsed.object.userData?.__originalGlbBuffer,
+                    __animationClips: restoredClips,
+                  });
+                } else {
+                  fixModelMaterials(parsed.object);
+                  obj = parsed.object;
+                  obj.name = item.name;
+                  obj.userData = {
+                    ...obj.userData,
+                    ...item.userData,
+                    isExternalModel: !item.isGroup,
+                    isUserGroup: Boolean(item.isGroup),
+                    __originalGlbBuffer: parsed.object.userData?.__originalGlbBuffer,
+                    __animationClips: restoredClips,
+                  };
+                }
                 obj.position.set(item.position.x, item.position.y, item.position.z);
                 obj.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
                 obj.scale.set(item.scale.x, item.scale.y, item.scale.z);
-                obj.userData = {
-                  ...obj.userData,
-                  isExternalModel: !item.isGroup,
-                  isUserGroup: Boolean(item.isGroup),
-                  isExtrudedText: item.userData?.isExtrudedText,
-                  isExtrudedSVG: item.userData?.isExtrudedSVG,
-                };
               } catch (err) {
-                console.warn(`从 IndexedDB 恢复模型 ${item.name} 失败:`, err);
+                console.error(`从 IndexedDB 恢复模型 ${item.name} 失败:`, err);
               }
             }
           }
@@ -573,10 +617,23 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
                 rotation: item.rotation,
               });
               obj = loaded.object;
+              restoredClips = loaded.animations || [];
               obj.scale.set(item.scale.x, item.scale.y, item.scale.z);
             } catch (err) {
-              console.warn(`重新加载内置大模型 ${item.name} 失败:`, err);
+              console.error(`重新加载内置大模型 ${item.name} 失败:`, err);
             }
+          }
+
+          // P0 防静默损坏：外部模型/自定义编组恢复失败时绝不静默替换成默认立方体
+          const isExternalOrCustom =
+            !item.builtinKind &&
+            (Boolean(item.binaryAssetKey) ||
+              Boolean(item.userData?.isExternalModel) ||
+              Boolean(item.userData?.isUserGroup));
+
+          if (!obj && isExternalOrCustom) {
+            failedExternalModels.push(item.name || item.id);
+            continue;
           }
 
           if (!obj) {
@@ -632,19 +689,61 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             }
           }
 
+          if (item.materialOverrides && item.materialOverrides.length > 0) {
+            applySerializedMaterialOverrides(obj, item.materialOverrides);
+          }
+
           obj.visible = item.visible;
           obj.renderOrder = item.renderOrder || 0;
-          obj.traverse((child) => {
-            child.castShadow = item.castShadow;
-            child.receiveShadow = item.receiveShadow;
-          });
+          if (!isExternalOrCustom) {
+            obj.traverse((child) => {
+              child.castShadow = item.castShadow;
+              child.receiveShadow = item.receiveShadow;
+            });
+          }
 
           insertObjectIntoScene(item.id, obj, item.name, {
             recordUndo: false,
             autoSelect: false,
             lockedOverride: item.locked,
           });
+
+          // 完整恢复模型携带的全部骨骼/位移动画剪辑到时间轴
+          if (restoredClips.length > 0) {
+            const now = new Date();
+            const animItems: AnimationItem[] = restoredClips.map((clip, idx) => ({
+              id: `${item.id}_clip_${idx}`,
+              name: clip.name || `动画剪辑 ${idx + 1}`,
+              type: 'custom',
+              targetId: item.id,
+              targetName: item.name,
+              status: 'stopped',
+              duration: Math.max(100, Math.round(clip.duration * 1000)),
+              progress: 0,
+              easing: 'linear',
+              loop: true,
+              delay: 0,
+              enabled: true,
+              createdAt: now,
+              updatedAt: now,
+            }));
+            animationControl.registerAnimatedObject(item.id, obj, restoredClips, animItems);
+            panelsProps.onAddAnimations?.(animItems);
+          }
+
           restoredCount++;
+        }
+
+        if (failedExternalModels.length > 0) {
+          const desc = `以下外部模型二进制资产缺失或损坏，已跳过恢复（未静默替换为默认几何体）：${failedExternalModels.join('、')}`;
+          message.error(desc, 6);
+          addHistory({
+            actionType: 'scene',
+            targetType: 'scene',
+            targetName: stored.title,
+            description: desc,
+            logLevel: 'error',
+          });
         }
 
         addHistory({
@@ -656,6 +755,9 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         });
         setIsDirty(false);
         setLastSavedText('已载入快照');
+        setTimeout(() => {
+          bootstrapDoneRef.current = true;
+        }, 250);
       } else {
         const tplId: TemplateId =
           stored?.templateId || routeState?.templateId || 'studio-stage';
@@ -785,6 +887,13 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           );
         }, 120);
 
+        if (tplId === 'blank' && !routeState?.initialAsset) {
+          setBottomPanelCollapsed(true);
+          setShowOnboardingGuide(true);
+        } else {
+          setShowOnboardingGuide(false);
+        }
+
         addHistory({
           actionType: 'scene',
           targetType: 'scene',
@@ -793,6 +902,9 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           logLevel: 'info',
         });
         setIsDirty(false);
+        setTimeout(() => {
+          bootstrapDoneRef.current = true;
+        }, 250);
       }
     };
 
@@ -1599,57 +1711,84 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   }, [sceneNodes]);
 
   const handleSaveProject = useCallback(
-    async (silent = false) => {
-      const snapshot = await serializeSceneSnapshotAsync({
-        projectId: activeProjectId,
-        scene3DService,
-        lockedMap: collectLockedMap(),
-        sceneConfig,
-        lightingConfig,
-        cameraConfig,
-        postProcessingConfig,
-        weatherConfig,
-        rendererConfig,
-      });
-      snapshot.hotspots = hotspots;
-      snapshot.bookmarks = bookmarks;
-      snapshot.interactions = interactions;
-      snapshot.keyframes = keyframeTracks;
-      snapshot.variants = variants;
-
-      const thumbnail =
-        captureViewportDataURL('image/jpeg', 0.8) || storedProjectRef.current?.thumbnail;
-      const existing = getProjectById(activeProjectId);
-
-      const saved = upsertProject({
-        id: activeProjectId,
-        title: projectTitle.trim() || '未命名场景',
-        description: existing?.description || '',
-        category: existing?.category || '自定义',
-        templateId: existing?.templateId || routeState?.templateId || 'studio-stage',
-        thumbnail,
-        objectCount: snapshot.objects.length,
-        createdAt: existing?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        snapshot,
-      });
-
-      storedProjectRef.current = saved;
-      setIsDirty(false);
-      const timeStr = new Date().toLocaleTimeString('zh-CN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      setLastSavedText(silent ? `自动保存 ${timeStr}` : `已保存 ${timeStr}`);
-      if (!silent) {
-        addHistory({
-          actionType: 'scene',
-          targetType: 'scene',
-          targetName: projectTitle,
-          description: `已保存项目快照（${snapshot.objects.length} 个对象）`,
-          logLevel: 'info',
+    async (silent = false): Promise<boolean> => {
+      try {
+        const { snapshot, failedBinaryObjects } = await serializeSceneSnapshotAsync({
+          projectId: activeProjectId,
+          scene3DService,
+          lockedMap: collectLockedMap(),
+          sceneConfig,
+          lightingConfig,
+          cameraConfig,
+          postProcessingConfig,
+          weatherConfig,
+          rendererConfig,
         });
-        message.success('项目快照、外部模型资产、机位与封面已保存到本地');
+        snapshot.hotspots = hotspots;
+        snapshot.bookmarks = bookmarks;
+        snapshot.interactions = interactions;
+        snapshot.keyframes = keyframeTracks;
+        snapshot.variants = variants;
+
+        if (failedBinaryObjects.length > 0) {
+          setLastSavedText('保存失败');
+          message.error(
+            `外部模型写入本地存储失败（${failedBinaryObjects.join('、')}），请检查浏览器剩余空间并重试`
+          );
+          return false;
+        }
+
+        const thumbnail =
+          captureViewportDataURL('image/jpeg', 0.78) || storedProjectRef.current?.thumbnail;
+        const existing = getProjectById(activeProjectId);
+
+        const writeRes = upsertProjectSafe({
+          id: activeProjectId,
+          title: projectTitle.trim() || '未命名场景',
+          description: existing?.description || '',
+          category: existing?.category || '自定义',
+          templateId: existing?.templateId || routeState?.templateId || 'studio-stage',
+          thumbnail,
+          objectCount: snapshot.objects.length,
+          createdAt: existing?.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          snapshot,
+        });
+
+        if (!writeRes.ok || !writeRes.data) {
+          setLastSavedText('保存失败');
+          message.error(writeRes.error || '保存到本地存储失败，未保存的更改仍保留在当前页面');
+          return false;
+        }
+
+        storedProjectRef.current = writeRes.data;
+        setIsDirty(false);
+        const timeStr = new Date().toLocaleTimeString('zh-CN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setLastSavedText(silent ? `自动保存 ${timeStr}` : `已保存 ${timeStr}`);
+        if (!silent) {
+          addHistory({
+            actionType: 'scene',
+            targetType: 'scene',
+            targetName: projectTitle,
+            description: `已保存项目快照（${snapshot.objects.length} 个对象）`,
+            logLevel: 'info',
+          });
+          if (writeRes.strippedThumbnail) {
+            message.warning('项目已保存（本地存储空间紧张，已省略封面缩略图）');
+          } else {
+            message.success('项目快照、外部模型资产、机位与封面已保存到本地');
+          }
+        }
+        return true;
+      } catch (err) {
+        setLastSavedText('保存失败');
+        message.error(
+          `保存失败：${err instanceof Error ? err.message : '浏览器存储空间不足或写入异常'}`
+        );
+        return false;
       }
     },
     [
@@ -1673,6 +1812,92 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       message,
     ]
   );
+
+  // 窄屏响应式监听（< 768px 自动收起侧栏与底部抽屉，切为清晰预览视图）
+  useEffect(() => {
+    const onResize = () => {
+      const narrow = window.innerWidth < 768;
+      setIsNarrowViewport(narrow);
+      if (narrow) {
+        setLeftSidebarCollapsed(true);
+        setRightSidebarCollapsed(true);
+        setBottomPanelCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // P1 完整脏状态追踪：监听场景/HDRI/灯光/相机/渲染器/后期/天气任一配置修改，确保立即进入未保存态并触发自动保存
+  useEffect(() => {
+    const sig = JSON.stringify({
+      sceneConfig,
+      lightingConfig,
+      cameraConfig,
+      rendererConfig,
+      postProcessingConfig,
+      weatherConfig,
+    });
+    if (!bootstrapDoneRef.current) {
+      lastConfigSigRef.current = sig;
+      return;
+    }
+    if (lastConfigSigRef.current === null) {
+      lastConfigSigRef.current = sig;
+      return;
+    }
+    if (lastConfigSigRef.current !== sig) {
+      lastConfigSigRef.current = sig;
+      setIsDirty(true);
+    }
+  }, [
+    sceneConfig,
+    lightingConfig,
+    cameraConfig,
+    rendererConfig,
+    postProcessingConfig,
+    weatherConfig,
+  ]);
+
+  // P0 应用内返回工作区未保存离开保护（防止静默丢稿）
+  const handleBackHome = useCallback(() => {
+    if (!isDirty) {
+      navigate('/');
+      return;
+    }
+    const instance = modal.confirm({
+      title: '当前场景有未保存的更改',
+      content: '直接返回项目工作区将丢失本次未保存的编辑。是否先保存后再离开？',
+      okText: '保存并返回',
+      cancelText: '取消',
+      footer: (_, { CancelBtn }) => (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <CancelBtn />
+          <Button
+            danger
+            onClick={() => {
+              instance.destroy();
+              navigate('/');
+            }}
+          >
+            放弃更改
+          </Button>
+          <Button
+            type="primary"
+            onClick={async () => {
+              const savedOk = await handleSaveProject(false);
+              if (savedOk) {
+                instance.destroy();
+                navigate('/');
+              }
+            }}
+          >
+            保存并返回
+          </Button>
+        </div>
+      ),
+    });
+  }, [isDirty, modal, navigate, handleSaveProject]);
 
   // 真自动保存（开启偏好且存在未保存改动时，20s 静默保存）+ 离开防丢失提醒
   useEffect(() => {
@@ -2357,24 +2582,36 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     else message.warning(res.message);
   }, [scene3DService, projectTitle, message]);
 
-  const handleExportJSON = useCallback(() => {
-    const snapshot = serializeSceneSnapshot({
-      scene3DService,
-      lockedMap: collectLockedMap(),
-      sceneConfig,
-      lightingConfig,
-      cameraConfig,
-      postProcessingConfig,
-      weatherConfig,
-      rendererConfig,
-    });
-    snapshot.hotspots = hotspots;
-    snapshot.bookmarks = bookmarks;
-    snapshot.interactions = interactions;
-    snapshot.keyframes = keyframeTracks;
-    snapshot.variants = variants;
-    exportSceneToJSON(snapshot, projectTitle);
-    message.success(`已导出 ${projectTitle}.cerebro.json`);
+  const handleExportJSON = useCallback(async () => {
+    const hide = message.loading('正在打包项目快照与内嵌 3D 模型资产...', 0);
+    try {
+      const snapshot = await serializePortableSnapshotAsync({
+        scene3DService,
+        lockedMap: collectLockedMap(),
+        sceneConfig,
+        lightingConfig,
+        cameraConfig,
+        postProcessingConfig,
+        weatherConfig,
+        rendererConfig,
+      });
+      snapshot.hotspots = hotspots;
+      snapshot.bookmarks = bookmarks;
+      snapshot.interactions = interactions;
+      snapshot.keyframes = keyframeTracks;
+      snapshot.variants = variants;
+      exportSceneToJSON(snapshot, projectTitle);
+      const embeddedCount = Object.keys(snapshot.embeddedAssets || {}).length;
+      message.success(
+        embeddedCount > 0
+          ? `已导出完整可迁移快照 ${projectTitle}.cerebro.json（含 ${embeddedCount} 个内嵌 3D 模型）`
+          : `已导出 ${projectTitle}.cerebro.json`
+      );
+    } catch (err) {
+      message.error(`导出快照失败：${err instanceof Error ? err.message : '未知错误'}`);
+    } finally {
+      hide();
+    }
   }, [
     scene3DService,
     collectLockedMap,
@@ -3011,8 +3248,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     ? findNodeById(sceneNodes, isolatedNodeId)?.name || isolatedNodeId
     : null;
 
-  // 全屏画布 + 四周悬浮岛安全区动态计算（随左右/底部折叠与纯净/预览模式自动避让）
-  const showSideIslands = !cleanMode && !previewMode;
+  // 全屏画布 + 四周悬浮岛安全区动态计算（随左右/底部折叠、窄屏预览与纯净模式自动避让）
+  const showSideIslands = !cleanMode && !previewMode && !isNarrowViewport;
   const hudTopPx = 64;
   const hudLeftPx = !showSideIslands ? 14 : leftSidebarCollapsed ? 58 : 264;
   const hudRightPx = !showSideIslands ? 14 : rightSidebarCollapsed ? 60 : 328;
@@ -3083,6 +3320,56 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         />
       </div>
 
+      {/* 空白场景 V1 首次使用主流程引导条（可一键导入/添加或关闭） */}
+      {showOnboardingGuide && showSideIslands && scene3DService.getAllObjects().size === 0 && (
+        <div className="editor-onboarding-bar">
+          <span className="onboarding-step">① 导入模型或添加几何</span>
+          <span className="onboarding-arrow">→</span>
+          <span className="onboarding-step">② 右侧调布光与材质</span>
+          <span className="onboarding-arrow">→</span>
+          <span className="onboarding-step">③ Ctrl+S 保存</span>
+          <span className="onboarding-arrow">→</span>
+          <span className="onboarding-step">④ 导出交付</span>
+          <div className="onboarding-actions">
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => {
+                setShowOnboardingGuide(false);
+                setImportPanelVisible(true);
+              }}
+            >
+              导入 3D 模型
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                setShowOnboardingGuide(false);
+                setBottomPanelCollapsed(false);
+                setBottomPanelType('assets');
+              }}
+            >
+              打开资产库
+            </Button>
+            <button
+              type="button"
+              className="onboarding-close"
+              onClick={() => setShowOnboardingGuide(false)}
+              aria-label="关闭引导"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 窄屏（< 768px）清晰预览提示条，隐藏重叠面板并提供无遮挡 3D 触摸浏览 */}
+      {isNarrowViewport && (
+        <div className="editor-mobile-preview-pill">
+          <span>窄屏预览模式 · 支持单指旋转与双指缩放，完整编辑请使用桌面端</span>
+        </div>
+      )}
+
       {/* 浮岛 1：顶部悬浮工具栏 */}
       <div className="hud-island hud-island-top">
         <Toolbar
@@ -3091,7 +3378,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
             setProjectTitle(val);
             markDirty();
           }}
-          onBackHome={() => navigate('/')}
+          onBackHome={handleBackHome}
           isDirty={isDirty}
           lastSavedText={lastSavedText}
           hasSelection={hasSelectedObject}
@@ -3721,9 +4008,9 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         </div>
       </Modal>
 
-      {/* React Three Fiber (.tsx) 代码导出预览弹窗 */}
+      {/* React Three Fiber (.tsx) 场景脚手架代码预览弹窗 */}
       <Modal
-        title="React Three Fiber (.tsx) 生产代码片段"
+        title="React Three Fiber (.tsx) 场景脚手架代码"
         open={r3fModalOpen}
         onCancel={() => setR3fModalOpen(false)}
         width={680}
@@ -3758,8 +4045,22 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           </Button>,
         ]}
       >
+        <div
+          style={{
+            fontSize: 11,
+            lineHeight: 1.5,
+            color: 'var(--studio-text-secondary)',
+            background: 'var(--studio-bg-surface)',
+            border: '1px solid var(--studio-border-subtle)',
+            borderRadius: 6,
+            padding: '8px 10px',
+            marginTop: 6,
+          }}
+        >
+          说明：此导出生成 React Three Fiber 场景脚手架（保留基础几何体、材质与灯光结构）。导入的外部模型（GLB/FBX/OBJ）及多子网格组合将以占位盒形式输出，完整高精模型建议同时点击「导出 GLB」并在项目中用 <code>useGLTF</code> 加载。
+        </div>
         <Input.TextArea
-          rows={18}
+          rows={16}
           value={r3fCodeText}
           readOnly
           style={{

@@ -101,19 +101,37 @@ export class FileImportService {
       }
 
       // 定义回调函数
-      const onLoad = (result: any) => {
+      const onLoad = async (result: any) => {
         URL.revokeObjectURL(url);
 
         try {
-          
           // 提取3D对象
           const rawObject = this.modelProcessor.extractObject(result, fileType);
-          
+
           // 提取动画剪辑
           const animationClips = this.modelProcessor.extractAnimations(result, fileType);
-          
+
           // 处理模型
           const processResult = this.modelProcessor.processModel(rawObject, animationClips);
+
+          // 若源模型为 GLB，保留无损原始二进制与动画剪辑引用，确保骨骼/蒙皮/全部动画保存刷新后 100% 完整还原
+          if (fileType === 'glb') {
+            try {
+              const rawBuf = await file.arrayBuffer();
+              processResult.object.userData = {
+                ...processResult.object.userData,
+                __originalGlbBuffer: rawBuf,
+                __animationClips: processResult.animationClips || animationClips || [],
+              };
+            } catch {
+              // 若读取原始字节失败则回退 SkeletonUtils 导出
+            }
+          } else if (animationClips && animationClips.length > 0) {
+            processResult.object.userData = {
+              ...processResult.object.userData,
+              __animationClips: processResult.animationClips || animationClips,
+            };
+          }
 
           const finalResult = {
             object: processResult.object,
@@ -125,7 +143,6 @@ export class FileImportService {
             animations: processResult.animations,
             animationClips: processResult.animationClips,
           };
-          
 
           resolve(finalResult);
         } catch (error) {

@@ -115,6 +115,7 @@ export function applyVariantToScene(
       if (m.sheenColor && ov.sheenColor) m.sheenColor.set(ov.sheenColor);
       m.needsUpdate = true;
     }
+    mesh.userData = { ...mesh.userData, __materialEdited: true };
     applied++;
   }
 

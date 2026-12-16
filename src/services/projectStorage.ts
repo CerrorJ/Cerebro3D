@@ -27,6 +27,15 @@ export interface SerializedMaterial {
   sheenColor?: string;
 }
 
+export interface SerializedMeshMaterialOverride {
+  meshIndex: number;
+  meshName?: string;
+  /** true 表示材质已被整体替换（如应用 PBR 预设或切换材质类型），恢复时应新建干净材质而非保留原贴图 */
+  replaced?: boolean;
+  proceduralTextureId?: string;
+  material: SerializedMaterial;
+}
+
 export interface SerializedObject {
   id: string;
   name: string;
@@ -43,6 +52,8 @@ export interface SerializedObject {
   rotation: { x: number; y: number; z: number }; // 弧度
   scale: { x: number; y: number; z: number };
   material?: SerializedMaterial;
+  /** 外部 GLB/组合模型中经用户编辑过的逐网格材质覆盖，确保刷新或导入后无损还原材质修改 */
+  materialOverrides?: SerializedMeshMaterialOverride[];
   userData?: Record<string, any>;
 }
 
@@ -61,6 +72,16 @@ export interface SerializedSceneSnapshot {
   interactions?: Record<string, import('./interactionEngine').ObjectInteractionConfig>;
   keyframes?: any[];
   variants?: any[];
+  /** 仅用于 .cerebro.json 导出迁移的内嵌 Base64 GLB 资产，导入后会自动拆包至 IndexedDB 而不占 localStorage */
+  embeddedAssets?: Record<string, string>;
+}
+
+export interface StorageWriteResult<T = void> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  quotaExceeded?: boolean;
+  strippedThumbnail?: boolean;
 }
 
 export interface StudioProject {
@@ -155,11 +176,49 @@ export function loadProjects(): StudioProject[] {
   }
 }
 
-export function saveProjects(projects: StudioProject[]): void {
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number; message?: string };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    /quota/i.test(e.message || '')
+  );
+}
+
+function collectReferencedBinaryKeys(projects: StudioProject[]): Set<string> {
+  const keys = new Set<string>();
+  const walk = (objs?: SerializedObject[]) => {
+    if (!Array.isArray(objs)) return;
+    for (const o of objs) {
+      if (o.binaryAssetKey) keys.add(o.binaryAssetKey);
+      if (o.children) walk(o.children);
+    }
+  };
+  for (const p of projects) {
+    walk(p.snapshot?.objects);
+  }
+  return keys;
+}
+
+export function saveProjects(projects: StudioProject[]): StorageWriteResult {
   try {
     localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
+    return { ok: true };
   } catch (error) {
-    console.warn('保存项目列表失败（可能超出存储空间）:', error);
+    const quota = isQuotaError(error);
+    console.error('保存项目列表失败:', error);
+    return {
+      ok: false,
+      quotaExceeded: quota,
+      error: quota
+        ? '浏览器本地存储空间已满，无法保存项目。请删除闲置项目或导出 .cerebro.json 备份。'
+        : error instanceof Error
+        ? `保存失败：${error.message}`
+        : '保存项目到本地存储失败',
+    };
   }
 }
 
@@ -174,10 +233,11 @@ export function createProject(params: {
   templateId: TemplateId;
   objectCount?: number;
   snapshot?: SerializedSceneSnapshot;
+  id?: string;
 }): StudioProject {
   const now = new Date().toISOString();
   const project: StudioProject = {
-    id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: params.id || `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: params.title.trim() || '未命名场景',
     description: params.description?.trim() || '',
     category: params.category || '自定义',
@@ -188,34 +248,135 @@ export function createProject(params: {
     snapshot: params.snapshot,
   };
   const list = loadProjects();
-  saveProjects([project, ...list]);
+  const res = saveProjects([project, ...list]);
+  if (!res.ok) {
+    throw new Error(res.error || '创建项目失败');
+  }
   return project;
 }
 
-export function upsertProject(project: StudioProject): StudioProject {
+export function upsertProjectSafe(project: StudioProject): StorageWriteResult<StudioProject> {
   const list = loadProjects();
   const idx = list.findIndex((p) => p.id === project.id);
   const updated: StudioProject = {
     ...project,
     updatedAt: new Date().toISOString(),
   };
+  const nextList = [...list];
   if (idx >= 0) {
-    list[idx] = updated;
+    nextList[idx] = updated;
   } else {
-    list.unshift(updated);
+    nextList.unshift(updated);
   }
-  saveProjects(list);
-  return updated;
+
+  const firstAttempt = saveProjects(nextList);
+  if (firstAttempt.ok) {
+    return { ok: true, data: updated };
+  }
+
+  // 若因配额不足失败且存在较大封面图，先尝试剥离本次封面图再写一次
+  if (firstAttempt.quotaExceeded && updated.thumbnail) {
+    const leanUpdated: StudioProject = { ...updated, thumbnail: undefined };
+    const leanList = [...list];
+    if (idx >= 0) {
+      leanList[idx] = leanUpdated;
+    } else {
+      leanList.unshift(leanUpdated);
+    }
+    const secondAttempt = saveProjects(leanList);
+    if (secondAttempt.ok) {
+      return { ok: true, data: leanUpdated, strippedThumbnail: true };
+    }
+    return { ...secondAttempt, data: undefined };
+  }
+
+  return { ...firstAttempt, data: undefined };
 }
 
-export function renameProject(id: string, title: string): StudioProject | undefined {
+export function upsertProject(project: StudioProject): StudioProject {
+  const res = upsertProjectSafe(project);
+  if (!res.ok || !res.data) {
+    throw new Error(res.error || '保存项目失败');
+  }
+  return res.data;
+}
+
+export function renameProject(id: string, title: string): StorageWriteResult<StudioProject> {
   const list = loadProjects();
   const target = list.find((p) => p.id === id);
-  if (!target) return undefined;
+  if (!target) return { ok: false, error: '未找到目标项目' };
   target.title = title.trim() || target.title;
   target.updatedAt = new Date().toISOString();
-  saveProjects(list);
-  return target;
+  const res = saveProjects(list);
+  return res.ok ? { ok: true, data: target } : { ...res, data: undefined };
+}
+
+/**
+ * 异步深拷贝项目及其关联的 IndexedDB 二进制模型资产，确保副本与原项目完全隔离、互不影响
+ */
+export async function duplicateProjectAsync(
+  id: string
+): Promise<StorageWriteResult<StudioProject>> {
+  const list = loadProjects();
+  const target = list.find((p) => p.id === id);
+  if (!target) return { ok: false, error: '未找到要复制的项目' };
+
+  const now = new Date().toISOString();
+  const newId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const copy: StudioProject = {
+    ...JSON.parse(JSON.stringify(target)),
+    id: newId,
+    title: `${target.title} 副本`,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // 为副本的每个二进制资产生成独立键并复制 IndexedDB 数据
+  const binaryPairs: Array<{ from: string; to: string; obj: SerializedObject }> = [];
+  const collect = (objs?: SerializedObject[]) => {
+    if (!Array.isArray(objs)) return;
+    for (const o of objs) {
+      if (o.binaryAssetKey) {
+        binaryPairs.push({
+          from: o.binaryAssetKey,
+          to: `${newId}:${o.id}`,
+          obj: o,
+        });
+      }
+      if (o.children) collect(o.children);
+    }
+  };
+  collect(copy.snapshot?.objects);
+
+  if (binaryPairs.length > 0) {
+    try {
+      const { copyBinaryAsset } = await import('./assetBinaryStore');
+      for (const pair of binaryPairs) {
+        const copied = await copyBinaryAsset(pair.from, pair.to);
+        if (copied) {
+          pair.obj.binaryAssetKey = pair.to;
+        }
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: `复制项目二进制模型资产失败：${err instanceof Error ? err.message : '存储异常'}`,
+      };
+    }
+  }
+
+  const writeRes = saveProjects([copy, ...list]);
+  if (!writeRes.ok) {
+    // 回滚副本已复制的二进制资产
+    if (binaryPairs.length > 0) {
+      import('./assetBinaryStore')
+        .then((mod) => mod.deleteProjectBinaryAssets(newId))
+        .catch(() => {});
+    }
+    return { ...writeRes, data: undefined };
+  }
+
+  return { ok: true, data: copy };
 }
 
 export function duplicateProject(id: string): StudioProject | undefined {
@@ -230,17 +391,27 @@ export function duplicateProject(id: string): StudioProject | undefined {
     createdAt: now,
     updatedAt: now,
   };
-  saveProjects([copy, ...list]);
-  return copy;
+  const res = saveProjects([copy, ...list]);
+  return res.ok ? copy : undefined;
 }
 
-export function deleteProject(id: string): StudioProject[] {
+export function deleteProject(id: string): StorageWriteResult<StudioProject[]> {
   const next = loadProjects().filter((p) => p.id !== id);
-  saveProjects(next);
+  const writeRes = saveProjects(next);
+  // P0 防误删：必须先确认项目列表写入成功，再清理 IndexedDB 二进制资产；写入失败时绝不删除资产
+  if (!writeRes.ok) {
+    return {
+      ...writeRes,
+      data: undefined,
+      error: writeRes.error || '删除项目失败：无法写入本地项目列表，关联模型资产已保留',
+    };
+  }
+  // 引用计数安全清理：仅删除不再被任何残留项目引用的二进制资产键
+  const stillReferenced = collectReferencedBinaryKeys(next);
   import('./assetBinaryStore')
-    .then((mod) => mod.deleteProjectBinaryAssets(id))
+    .then((mod) => mod.deleteProjectBinaryAssets(id, stillReferenced))
     .catch(() => {});
-  return next;
+  return { ok: true, data: next };
 }
 
 export function loadPreferences(): StudioPreferences {

@@ -1391,6 +1391,12 @@ export function applyMaterialPresetToObject(object: THREE.Object3D, presetId: st
           emissiveIntensity: preset.emissiveIntensity ?? 1,
         });
     mesh.material = mat;
+    mesh.userData = {
+      ...mesh.userData,
+      __materialEdited: true,
+      __materialReplaced: true,
+      __proceduralTextureId: undefined,
+    };
     mat.needsUpdate = true;
   });
 

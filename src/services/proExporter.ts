@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import { GLTFExporter, USDZExporter } from 'three-stdlib';
+import { GLTFExporter, USDZExporter, SkeletonUtils } from 'three-stdlib';
 import type { Scene3DService } from '@/hooks/three/services/Scene3DService';
 import type { ObjectInteractionConfig } from './interactionEngine';
 import type { SceneVariant } from './variantManager';
@@ -271,7 +271,7 @@ export async function exportStandaloneHTMLViewer(params: {
       });
       return;
     }
-    const cloned = obj.clone(true);
+    const cloned = SkeletonUtils.clone(obj);
     cloned.name = id; // 保留 objectId 以便交互与 SKU 变体精确匹配
     exportGroup.add(cloned);
   });
@@ -580,7 +580,10 @@ const dstCol = new THREE.Color();
 
   const filename = `${sanitize(projectTitle)}_viewer.html`;
   downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), filename);
-  return { success: true, message: `已导出独立交互展示网页 ${filename}` };
+  return {
+    success: true,
+    message: `已导出 ${filename}（内嵌 GLB/热点/机位；打开时需联网加载 jsDelivr Three.js 运行时）`,
+  };
 }
 
 /**
@@ -595,7 +598,7 @@ export async function exportSceneToUSDZ(
 
   objects.forEach((obj) => {
     if (obj.userData?.isSceneLight) return;
-    exportGroup.add(obj.clone(true));
+    exportGroup.add(SkeletonUtils.clone(obj));
   });
 
   if (exportGroup.children.length === 0) {
@@ -712,7 +715,12 @@ export function generateR3FCodeSnippet(params: {
     );
   });
 
-  return `import React from 'react';
+  return `/**
+ * Cerebro3D R3F 场景脚手架（保留基础几何体、材质与灯光结构）
+ * 注意：导入的外部模型（GLB/FBX/OBJ）及多子网格组合将以占位盒呈现，
+ * 请同步导出 .glb 并在项目中使用 @react-three/drei 的 useGLTF 加载完整模型。
+ */
+import React from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Environment${contactShadows ? ', ContactShadows' : ''} } from '@react-three/drei';
 

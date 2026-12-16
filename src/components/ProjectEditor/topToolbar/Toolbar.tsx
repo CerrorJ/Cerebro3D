@@ -175,6 +175,54 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
     },
   ];
 
+  const toolsMenuItems: MenuProps['items'] = [
+    {
+      key: 'command-palette',
+      icon: <SearchOutlined />,
+      label: (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+          <span>全局命令面板</span>
+          <kbd className="studio-kbd">Ctrl+K</kbd>
+        </div>
+      ),
+      onClick: onOpenCommandPalette,
+    },
+    { type: 'divider' },
+    {
+      key: 'ai-copilot',
+      icon: <RobotOutlined style={{ color: '#60a5fa' }} />,
+      label: (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span>AI 自然语言场景助手</span>
+          <span style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>离线指令即用 · 可接自定义 LLM</span>
+        </div>
+      ),
+      onClick: onOpenAiCopilot,
+    },
+    {
+      key: 'modeling-tools',
+      icon: <AppstoreAddOutlined />,
+      label: (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span>阵列 / 散布与布尔运算 (CSG)</span>
+          <span style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>线性/环形阵列、挖孔与融合建模</span>
+        </div>
+      ),
+      onClick: onOpenModelingTools,
+    },
+    {
+      key: 'diagnostics',
+      icon: <DashboardOutlined />,
+      label: (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span>资产性能体检与轻量化优化</span>
+          <span style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>面数统计、重算法线、合并冗余材质</span>
+        </div>
+      ),
+      onClick: onOpenDiagnostics,
+    },
+  ];
+
   const exportMenuItems: MenuProps['items'] = [
     {
       type: 'group',
@@ -183,13 +231,27 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
         {
           key: 'html',
           icon: <Html5Outlined />,
-          label: '导出独立可分享展示网页 (.html)',
+          label: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: 250 }}>
+              <span>导出独立展示网页 (.html)</span>
+              <span style={{ fontSize: 10, color: 'var(--studio-text-muted)', whiteSpace: 'normal', lineHeight: 1.35 }}>
+                内嵌 GLB/机位/热点；打开时需联网加载 jsDelivr Three.js
+              </span>
+            </div>
+          ),
           onClick: onExportStandaloneHTML,
         },
         {
           key: 'r3f-code',
           icon: <CodeOutlined />,
-          label: '导出 React Three Fiber 代码 (.tsx)',
+          label: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: 250 }}>
+              <span>导出 R3F 场景脚手架 (.tsx)</span>
+              <span style={{ fontSize: 10, color: 'var(--studio-text-muted)', whiteSpace: 'normal', lineHeight: 1.35 }}>
+                仅保留基础几何/材质/灯光；复杂外部模型以包围盒占位
+              </span>
+            </div>
+          ),
           onClick: onExportR3FCode,
         },
         {
@@ -233,7 +295,7 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
     { type: 'divider' },
     {
       type: 'group',
-      label: '3D 资产与工程快照',
+      label: '3D 资产与完整工程备份',
       children: [
         {
           key: 'glb',
@@ -247,7 +309,14 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
         },
         {
           key: 'json',
-          label: '导出项目快照 (.cerebro.json)',
+          label: (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: 250 }}>
+              <span>导出完整项目备份 (.cerebro.json)</span>
+              <span style={{ fontSize: 10, color: 'var(--studio-text-muted)', whiteSpace: 'normal', lineHeight: 1.35 }}>
+                内嵌全部外部 GLB 模型、光照、机位与关键帧，可跨设备迁移
+              </span>
+            </div>
+          ),
           onClick: onExportJSON,
         },
       ],
@@ -289,38 +358,19 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
           </Button>
         </Dropdown>
 
-        <Tooltip title="导入外部 3D 模型（也支持直接拖入视口）" placement="bottom">
-          <button className="toolbar-icon-btn" onClick={onOpenImport} aria-label="导入模型">
-            <ImportOutlined />
-          </button>
+        <Tooltip title="导入本地 3D 模型（也支持直接拖入视口）" placement="bottom">
+          <Button size="small" icon={<ImportOutlined />} onClick={onOpenImport}>
+            导入模型
+          </Button>
         </Tooltip>
 
-        <Tooltip title="全局命令面板 (Ctrl+K)" placement="bottom">
-          <button className="toolbar-cmd-pill" onClick={onOpenCommandPalette}>
-            <SearchOutlined />
-            <span>命令</span>
-            <kbd className="studio-kbd">⌘K</kbd>
-          </button>
-        </Tooltip>
-
-        <Tooltip title="AI 自然语言场景助手（离线即用，支持接入自定义 LLM）" placement="bottom">
-          <button className="toolbar-cmd-pill" onClick={onOpenAiCopilot}>
-            <RobotOutlined style={{ color: '#60a5fa' }} />
-            <span>AI 助手</span>
-          </button>
-        </Tooltip>
-
-        <Tooltip title="高级建模工具：线性/环形阵列、随机散布、布尔运算 (CSG)" placement="bottom">
-          <button className="toolbar-icon-btn" onClick={onOpenModelingTools} aria-label="建模工具">
+        <Dropdown menu={{ items: toolsMenuItems }} trigger={['click']} placement="bottom">
+          <button className="toolbar-cmd-pill" type="button">
             <AppstoreAddOutlined />
+            <span>工具</span>
+            <DownOutlined style={{ fontSize: 9 }} />
           </button>
-        </Tooltip>
-
-        <Tooltip title="场景资产性能体检与一键轻量化优化" placement="bottom">
-          <button className="toolbar-icon-btn" onClick={onOpenDiagnostics} aria-label="性能体检">
-            <DashboardOutlined />
-          </button>
-        </Tooltip>
+        </Dropdown>
 
         <span className="toolbar-sep" />
 
@@ -393,6 +443,7 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
         >
           <Button
             size="small"
+            className="toolbar-desktop-only"
             type={previewMode ? 'primary' : 'default'}
             icon={<PlayCircleOutlined />}
             onClick={onTogglePreviewMode}
@@ -403,7 +454,7 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
 
         <Tooltip title={cleanMode ? '退出纯净预览模式' : '纯净预览模式（隐藏辅助线与面板）'} placement="bottom">
           <button
-            className={`toolbar-icon-btn ${cleanMode ? 'is-active' : ''}`}
+            className={`toolbar-icon-btn toolbar-desktop-only ${cleanMode ? 'is-active' : ''}`}
             onClick={onToggleCleanMode}
             aria-label="纯净预览"
           >
@@ -412,7 +463,7 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
         </Tooltip>
 
         <Tooltip title="快速导出视口 PNG 截图" placement="bottom">
-          <button className="toolbar-icon-btn" onClick={onScreenshot} aria-label="截图">
+          <button className="toolbar-icon-btn toolbar-desktop-only" onClick={onScreenshot} aria-label="截图">
             <CameraOutlined />
           </button>
         </Tooltip>

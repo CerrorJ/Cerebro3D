@@ -37,7 +37,7 @@ import {
   loadProjects,
   createProject,
   renameProject,
-  duplicateProject,
+  duplicateProjectAsync,
   deleteProject,
   loadPreferences,
   savePreferences,
@@ -52,7 +52,11 @@ import {
   MATERIAL_PRESETS,
   type BuiltinAssetKind,
 } from '@/services/primitiveFactory';
-import { exportSceneToJSON } from '@/services/sceneExporter';
+import {
+  exportSceneToJSON,
+  buildPortableSnapshotFromStored,
+  unpackPortableSnapshotToProject,
+} from '@/services/sceneExporter';
 import { TemplatePreviewArt } from '@/components/homePage/TemplatePreviewArt';
 import {
   renderTemplateThumbnails,
@@ -252,87 +256,125 @@ const HomePage: React.FC = () => {
 
   const handleQuickCreateFromTemplate = (templateId: TemplateId, presetAsset?: BuiltinAssetKind) => {
     const tpl = STUDIO_TEMPLATES.find((t) => t.id === templateId) || STUDIO_TEMPLATES[0];
-    const created = createProject({
-      title: presetAsset ? `资产测试 · ${presetAsset}` : `${tpl.name}`,
-      description: tpl.description,
-      category: mapTemplateCategory(tpl.category),
-      templateId,
-      objectCount: tpl.objects.length + (tpl.externalModels?.length || 0) + (presetAsset ? 1 : 0),
-    });
-    setProjects(loadProjects());
-    openProject(created, presetAsset ? { initialAsset: presetAsset } : undefined);
+    try {
+      const created = createProject({
+        title: presetAsset ? `资产测试 · ${presetAsset}` : `${tpl.name}`,
+        description: tpl.description,
+        category: mapTemplateCategory(tpl.category),
+        templateId,
+        objectCount: tpl.objects.length + (tpl.externalModels?.length || 0) + (presetAsset ? 1 : 0),
+      });
+      setProjects(loadProjects());
+      openProject(created, presetAsset ? { initialAsset: presetAsset } : undefined);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '创建项目失败，存储空间可能已满');
+    }
   };
 
   const handleCreateSubmit = () => {
     const tpl = STUDIO_TEMPLATES.find((t) => t.id === newTemplateId) || STUDIO_TEMPLATES[0];
-    const created = createProject({
-      title: newTitle.trim() || `${tpl.name} ${projects.length + 1}`,
-      description: newDescription.trim() || tpl.description,
-      category: newCategory,
-      templateId: newTemplateId,
-      objectCount: tpl.objects.length + (tpl.externalModels?.length || 0),
-    });
-    setProjects(loadProjects());
-    setCreateModalOpen(false);
-    setNewTitle('');
-    setNewDescription('');
-    openProject(created);
+    try {
+      const created = createProject({
+        title: newTitle.trim() || `${tpl.name} ${projects.length + 1}`,
+        description: newDescription.trim() || tpl.description,
+        category: newCategory,
+        templateId: newTemplateId,
+        objectCount: tpl.objects.length + (tpl.externalModels?.length || 0),
+      });
+      setProjects(loadProjects());
+      setCreateModalOpen(false);
+      setNewTitle('');
+      setNewDescription('');
+      openProject(created);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '创建项目失败，存储空间可能已满');
+    }
   };
 
   const handleRenameConfirm = () => {
     if (!renamingProject) return;
-    renameProject(renamingProject.id, renameValue);
+    const res = renameProject(renamingProject.id, renameValue);
+    if (!res.ok) {
+      message.error(res.error || '重命名失败');
+      return;
+    }
     setProjects(loadProjects());
     setRenamingProject(null);
     message.success('项目已重命名');
   };
 
-  const handleDuplicate = (project: StudioProject) => {
-    duplicateProject(project.id);
-    setProjects(loadProjects());
-    message.success(`已创建副本「${project.title} 副本」`);
+  const handleDuplicate = async (project: StudioProject) => {
+    const hide = message.loading(`正在复制项目及关联模型资产...`, 0);
+    try {
+      const res = await duplicateProjectAsync(project.id);
+      if (!res.ok) {
+        message.error(res.error || '复制项目失败');
+        return;
+      }
+      setProjects(loadProjects());
+      message.success(`已创建独立副本「${project.title} 副本」`);
+    } finally {
+      hide();
+    }
   };
 
   const handleDelete = (project: StudioProject) => {
-    deleteProject(project.id);
-    setProjects(loadProjects());
+    const res = deleteProject(project.id);
+    if (!res.ok) {
+      message.error(res.error || '删除项目失败，项目与模型资产均已保留');
+      return;
+    }
+    setProjects(res.data || loadProjects());
     message.success(`已删除项目「${project.title}」`);
   };
 
-  const handleExportProjectJSON = (project: StudioProject) => {
+  const handleExportProjectJSON = async (project: StudioProject) => {
     if (!project.snapshot) {
       message.info('该项目尚未保存快照，请先进入编辑器按 Ctrl+S 保存');
       return;
     }
-    exportSceneToJSON(project.snapshot, project.title);
-    message.success(`已导出 ${project.title}.cerebro.json`);
+    const hide = message.loading('正在打包项目快照与内嵌 3D 资产...', 0);
+    try {
+      const portable = await buildPortableSnapshotFromStored(project.snapshot);
+      exportSceneToJSON(portable, project.title);
+      message.success(`已导出完整可迁移快照 ${project.title}.cerebro.json`);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '导出快照失败');
+    } finally {
+      hide();
+    }
   };
 
   const handleImportJSONFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const hide = message.loading('正在解析快照并还原内嵌 3D 资产...', 0);
       try {
         const snapshot = JSON.parse(String(reader.result));
         if (!snapshot || !Array.isArray(snapshot.objects)) {
           throw new Error('无效的 Cerebro3D 项目文件');
         }
         const title = file.name.replace(/\.cerebro\.json$/i, '').replace(/\.json$/i, '');
+        const newProjectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const unpackedSnapshot = await unpackPortableSnapshotToProject(newProjectId, snapshot);
         const created = createProject({
+          id: newProjectId,
           title,
-          description: '从本地 JSON 快照导入',
+          description: '从本地 .cerebro.json 快照完整导入',
           category: '自定义',
           templateId: 'blank',
-          objectCount: snapshot.objects.length,
-          snapshot,
+          objectCount: unpackedSnapshot.objects.length,
+          snapshot: unpackedSnapshot,
         });
         setProjects(loadProjects());
-        message.success(`已导入项目「${created.title}」`);
+        message.success(`已完整导入项目「${created.title}」`);
         openProject(created);
       } catch (err) {
         message.error(err instanceof Error ? err.message : '导入失败');
       } finally {
+        hide();
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
     };
