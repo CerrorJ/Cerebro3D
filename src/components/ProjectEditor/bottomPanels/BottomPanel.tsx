@@ -14,6 +14,7 @@ import type { BottomPanelProps, BottomPanelType } from './types';
 import type { BuiltinAssetKind } from '@/services/primitiveFactory';
 import type { SceneLightKind } from '@/services/interactionEngine';
 import type { KeyframeEasing, KeyframePoint, ObjectKeyframeTrack } from '@/services/keyframeEngine';
+import type { AnimationPresetKind } from '@/services/animationPresets';
 import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 import AssetsPanel from './AssetsPanel';
 import AnimationTimeline from './AnimationTimeline';
@@ -41,7 +42,7 @@ export interface StudioBottomPanelProps extends BottomPanelProps {
   onAnimationDelete?: (id: string) => void;
   onProgressChange?: (id: string, progress: number) => void;
   onSpeedChange?: (speed: number) => void;
-  onCreateTurntableAnimation?: () => void;
+  onCreateTurntableAnimation?: (presetKind?: AnimationPresetKind) => void;
   onClearLogs?: () => void;
   // 多关键帧时间轴
   keyframeTracks?: ObjectKeyframeTrack[];

@@ -153,6 +153,16 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* 彻底清除原生表单残留样式（数字微调箭头、自动填充白底、原生取色框边距、原生 range） */
 input[type='number']::-webkit-outer-spin-button,
 input[type='number']::-webkit-inner-spin-button {
@@ -399,6 +409,14 @@ input[type='range'] {
 
     &:active:not(:disabled) {
       background: #2b62c4;
+    }
+
+    &:disabled,
+    &.ant-btn-disabled {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.34);
+      box-shadow: none;
     }
   }
 }

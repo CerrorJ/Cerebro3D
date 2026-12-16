@@ -120,6 +120,10 @@ import { HDRI_PRESETS, type HdriPresetId } from '@/services/hdriPresets';
 import { getTemplateById, type TemplateId } from '@/services/sceneTemplates';
 import { loadTemplateGlbModel } from '@/services/glbShowcaseLoader';
 import {
+  createPresetAnimationClip,
+  type AnimationPresetKind,
+} from '@/services/animationPresets';
+import {
   getProjectById,
   upsertProject,
   loadPreferences,
@@ -1544,48 +1548,43 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   }, [bookmarks, message]);
 
   /* ---------------- 动画、保存、自动保存、专业导出 ---------------- */
-  const handleCreateTurntableAnimation = useCallback(() => {
-    if (!selectedObject3D || !selectedNodeId) {
-      message.info('请先选中一个 3D 对象');
-      return;
-    }
-    const rootId = findTopObjectNodeId(selectedNodeId) || selectedNodeId;
-    const animId = `turntable_${Date.now()}`;
-    const startY = selectedObject3D.rotation.y;
-    const track = new THREE.NumberKeyframeTrack(
-      '.rotation[y]',
-      [0, 6],
-      [startY, startY + Math.PI * 2]
-    );
-    const clip = new THREE.AnimationClip(`${selectedObject3D.name || '对象'} 360°展示`, 6, [
-      track,
-    ]);
-    const now = new Date();
-    const animItem: AnimationItem = {
-      id: animId,
-      name: clip.name,
-      type: 'rotation',
-      targetId: rootId,
-      targetName: selectedObject3D.name || rootId,
-      status: 'stopped',
-      duration: 6000,
-      progress: 0,
-      easing: 'linear',
-      loop: true,
-      delay: 0,
-      enabled: true,
-      createdAt: now,
-      updatedAt: now,
-    };
+  const handleCreateTurntableAnimation = useCallback(
+    (presetKind: AnimationPresetKind = 'turntable-y') => {
+      if (!selectedObject3D || !selectedNodeId) {
+        message.info('请先选中一个 3D 对象');
+        return;
+      }
+      const rootId = findTopObjectNodeId(selectedNodeId) || selectedNodeId;
+      const animId = `preset_${presetKind}_${Date.now()}`;
+      const { clip, meta } = createPresetAnimationClip(selectedObject3D, presetKind);
+      const now = new Date();
+      const animItem: AnimationItem = {
+        id: animId,
+        name: clip.name,
+        type: meta.trackType,
+        targetId: rootId,
+        targetName: selectedObject3D.name || rootId,
+        status: 'stopped',
+        duration: Math.round(meta.durationSec * 1000),
+        progress: 0,
+        easing: 'linear',
+        loop: true,
+        delay: 0,
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    animationControl.registerAnimatedObject(rootId, selectedObject3D, [clip], [animItem]);
-    panelsProps.onAddAnimations?.([animItem]);
-    animationControl.playAnimation(animId, true);
-    panelsProps.onAnimationPlay?.(animId, true);
-    setBottomPanelType('animation');
-    setBottomPanelCollapsed(false);
-    message.success(`已为「${selectedObject3D.name}」创建并播放 360° 旋转动画`);
-  }, [selectedObject3D, selectedNodeId, findTopObjectNodeId, animationControl, panelsProps, message]);
+      animationControl.registerAnimatedObject(rootId, selectedObject3D, [clip], [animItem]);
+      panelsProps.onAddAnimations?.([animItem]);
+      animationControl.playAnimation(animId, true);
+      panelsProps.onAnimationPlay?.(animId, true);
+      setBottomPanelType('animation');
+      setBottomPanelCollapsed(false);
+      message.success(`已为「${selectedObject3D.name}」创建并播放：${meta.name}`);
+    },
+    [selectedObject3D, selectedNodeId, findTopObjectNodeId, animationControl, panelsProps, message]
+  );
 
   const collectLockedMap = useCallback((): Record<string, boolean> => {
     const map: Record<string, boolean> = {};

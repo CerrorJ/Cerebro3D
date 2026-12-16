@@ -6,7 +6,8 @@
  */
 
 import React, { useState } from 'react';
-import { Button, ColorPicker, InputNumber, Popover, Segmented, Select, Slider, Tooltip } from 'antd';
+import { Button, ColorPicker, Dropdown, InputNumber, Popover, Segmented, Select, Slider, Tooltip } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   PlayCircleOutlined,
   PauseCircleOutlined,
@@ -16,9 +17,11 @@ import {
   DeleteOutlined,
   KeyOutlined,
   SyncOutlined,
+  DownOutlined,
 } from '@ant-design/icons';
 import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 import type { KeyframeEasing, KeyframePoint, ObjectKeyframeTrack } from '@/services/keyframeEngine';
+import { ANIMATION_PRESETS, type AnimationPresetKind } from '@/services/animationPresets';
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
@@ -35,7 +38,7 @@ export interface StudioTimelineProps {
   onDelete?: (id: string) => void;
   onProgressChange?: (id: string, progress: number) => void;
   onSpeedChange?: (speed: number) => void;
-  onCreateTurntableAnimation?: () => void;
+  onCreateTurntableAnimation?: (presetKind?: AnimationPresetKind) => void;
   // 多关键帧时间轴
   keyframeTracks?: ObjectKeyframeTrack[];
   keyframeTime?: number;
@@ -218,15 +221,47 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                 ]}
               />
               {onCreateTurntableAnimation && (
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<PlusOutlined />}
+                <Dropdown
                   disabled={!hasSelectedObject}
-                  onClick={onCreateTurntableAnimation}
+                  trigger={['click']}
+                  placement="topRight"
+                  menu={{
+                    items: ANIMATION_PRESETS.map((preset) => ({
+                      key: preset.kind,
+                      label: (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 196 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--studio-text)' }}>
+                              {preset.name}
+                            </span>
+                            <span className="tabular-nums" style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>
+                              {preset.durationSec.toFixed(1)}s
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>
+                            {preset.description}
+                          </span>
+                        </div>
+                      ),
+                      onClick: () => onCreateTurntableAnimation(preset.kind),
+                    })) as MenuProps['items'],
+                  }}
                 >
-                  添加 360° 旋转轨道
-                </Button>
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    disabled={!hasSelectedObject}
+                  >
+                    {hasSelectedObject ? (
+                      <>
+                        添加预设动画 <DownOutlined style={{ fontSize: 9, marginLeft: 2 }} />
+                      </>
+                    ) : (
+                      '先选中对象添加动画'
+                    )}
+                  </Button>
+                </Dropdown>
               )}
             </>
           )}
