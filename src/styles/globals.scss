@@ -129,10 +129,15 @@
   font-family: var(--studio-font-mono);
 }
 
-/* 统一精致深色滚动条 */
+/* 统一精致深色滚动条（Chromium / WebKit + Firefox） */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -140,12 +145,469 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.13);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* 彻底清除原生表单残留样式（数字微调箭头、自动填充白底、原生取色框边距、原生 range） */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--studio-text);
+  box-shadow: 0 0 0 1000px #111317 inset;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+input[type='color'] {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+  border: 1px solid var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+  background: var(--studio-bg-input);
+  cursor: pointer;
+
+  &::-webkit-color-swatch-wrapper {
+    padding: 2px;
+  }
+
+  &::-webkit-color-swatch {
+    border: none;
+    border-radius: 2px;
+  }
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+
+  &::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: #e8eaef;
+    border: 1px solid rgba(10, 12, 16, 0.75);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* =========================================================================
+ * 专业 DCC 工作室控件重塑（覆盖 Ant Design 原生后台组件感 → Spline / Blender 质感）
+ * ========================================================================= */
+
+/* 1. Slider：极细 3px 暗轨 + 哑光实心金属圆点（去除 AntD 巨大的白色蓝圈手柄） */
+.ant-slider {
+  margin: 8px 6px;
+
+  &.ant-slider-horizontal {
+    height: 12px;
+    padding-block: 4px;
+
+    .ant-slider-rail,
+    .ant-slider-track {
+      top: 4.5px;
+    }
+
+    .ant-slider-handle {
+      inset-block-start: 0.5px;
+    }
+  }
+
+  .ant-slider-rail {
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.11);
+  }
+
+  .ant-slider-track {
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #3574e2, #5b96f7);
+  }
+
+  .ant-slider-handle {
+    width: 11px;
+    height: 11px;
+
+    &::before {
+      display: none;
+    }
+
+    &::after {
+      width: 11px;
+      height: 11px;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      background: #eceff5;
+      box-shadow:
+        0 0 0 1px rgba(10, 12, 16, 0.8),
+        0 2px 5px rgba(0, 0, 0, 0.55);
+      transition: transform 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    &:hover::after,
+    &:focus::after,
+    &:active::after {
+      width: 11px;
+      height: 11px;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      transform: scale(1.18);
+      background: #ffffff;
+      box-shadow:
+        0 0 0 1.5px #4c8bf5,
+        0 0 0 4px rgba(76, 139, 245, 0.2),
+        0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+  }
+
+  &:hover {
+    .ant-slider-rail {
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .ant-slider-track {
+      background: linear-gradient(90deg, #4382ef, #6da4fa);
+    }
+  }
+}
+
+/* 2. Switch：紧凑 30×16 精密拨动开关（杜绝巨大后台风 Switch） */
+.ant-switch {
+  min-width: 30px;
+  height: 16px;
+  line-height: 16px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  &:hover:not(.ant-switch-disabled) {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  &.ant-switch-checked {
+    background: #3574e2;
+    border-color: rgba(110, 168, 254, 0.35);
+
+    &:hover:not(.ant-switch-disabled) {
+      background: #4583f0;
+    }
+  }
+
+  .ant-switch-handle {
+    top: 1px;
+    width: 12px;
+    height: 12px;
+
+    &::before {
+      border-radius: 999px;
+      background: #f3f5f8;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+  }
+
+  &.ant-switch-checked .ant-switch-handle {
+    inset-inline-start: calc(100% - 13px);
+  }
+
+  &.ant-switch-small {
+    min-width: 27px;
+    height: 15px;
+    line-height: 15px;
+
+    .ant-switch-handle {
+      top: 1px;
+      width: 11px;
+      height: 11px;
+    }
+
+    &.ant-switch-checked .ant-switch-handle {
+      inset-inline-start: calc(100% - 12px);
+    }
+  }
+}
+
+/* 3. Checkbox & Radio：紧凑内凹暗槽 */
+.ant-checkbox {
+  .ant-checkbox-inner {
+    width: 14px;
+    height: 14px;
+    border-radius: 3.5px;
+    background: #111317;
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  &:hover .ant-checkbox-inner {
+    border-color: rgba(255, 255, 255, 0.4);
+  }
+
+  &.ant-checkbox-checked .ant-checkbox-inner {
+    background: #3574e2;
+    border-color: #4c8bf5;
+  }
+}
+
+/* 4. Button：哑光工作室表面 + 顶部微弱高光边，去默认 AntD 扁平蓝 */
+.ant-btn {
+  font-weight: 500;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+
+  &.ant-btn-default {
+    background: #1e2128;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+    &:hover:not(:disabled) {
+      background: #272c36;
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+  }
+
+  &.ant-btn-primary:not(.ant-btn-dangerous) {
+    background: linear-gradient(180deg, #3c7ceb 0%, #2f6bd6 100%);
+    border-color: rgba(130, 180, 255, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35);
+
+    &:hover:not(:disabled) {
+      background: linear-gradient(180deg, #4b89f5 0%, #3a76e2 100%);
+      border-color: rgba(155, 198, 255, 0.42);
+    }
+
+    &:active:not(:disabled) {
+      background: #2b62c4;
+    }
+  }
+}
+
+/* 5. Input / InputNumber / Select / ColorPicker：统一沉降暗槽（排除 borderless 与 affix 内层） */
+.ant-input-outlined,
+.ant-input-affix-wrapper-outlined,
+.ant-input-number-outlined,
+.ant-select-outlined .ant-select-selector,
+.ant-color-picker-trigger {
+  background-color: #111317 !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.26);
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.18) !important;
+  }
+}
+
+.ant-input-affix-wrapper .ant-input {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.ant-input-outlined:focus,
+.ant-input-affix-wrapper-focused,
+.ant-input-number-focused,
+.ant-select-focused.ant-select-outlined .ant-select-selector,
+.ant-color-picker-trigger-active {
+  border-color: #4c8bf5 !important;
+  box-shadow: 0 0 0 2px rgba(76, 139, 245, 0.18) !important;
+}
+
+.ant-input-number {
+  .ant-input-number-handler-wrap {
+    background: #181b21;
+    border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0 5px 5px 0;
+
+    .ant-input-number-handler {
+      border-color: rgba(255, 255, 255, 0.08);
+      color: var(--studio-text-secondary);
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--studio-text);
+      }
+    }
+  }
+}
+
+.ant-color-picker-trigger {
+  min-width: 26px;
+  height: 26px;
+  padding: 3px 6px 3px 3px;
+  border-radius: 5px;
+
+  .ant-color-picker-color-block {
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+
+  .ant-color-picker-trigger-text {
+    font-family: var(--studio-font-mono);
+    font-size: 11px;
+    color: var(--studio-text-secondary);
+  }
+}
+
+/* 6. Segmented：胶囊暗槽 + 立体浮起选中态 */
+.ant-segmented {
+  background: #101216;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 2px;
+  border-radius: 6px;
+
+  .ant-segmented-item-selected {
+    background: #252a34;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border-radius: 4px;
+  }
+}
+
+/* 7. 浮层统一暗色毛玻璃材质（Modal / Dropdown / Select / Popover / Tooltip / Message / ColorPicker 面板） */
+.ant-modal .ant-modal-content {
+  background: rgba(22, 24, 30, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 16px 18px;
+
+  .ant-modal-header {
+    background: transparent;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .ant-modal-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--studio-text);
+  }
+
+  .ant-modal-footer {
+    background: transparent;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  .ant-modal-close {
+    top: 12px;
+    inset-inline-end: 12px;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    color: var(--studio-text-secondary);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--studio-text);
+    }
+  }
+}
+
+.ant-modal-mask {
+  background: rgba(8, 10, 14, 0.62) !important;
+  backdrop-filter: blur(3px);
+}
+
+.ant-dropdown-menu,
+.ant-select-dropdown,
+.ant-popover-inner,
+.ant-color-picker-inner {
+  background: rgba(24, 27, 34, 0.96) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+.ant-dropdown-menu {
+  padding: 4px !important;
+
+  .ant-dropdown-menu-item,
+  .ant-dropdown-menu-submenu-title {
+    border-radius: 5px;
+    font-size: 12px;
+    padding: 5px 10px;
+  }
+
+  .ant-dropdown-menu-item-divider {
+    background: rgba(255, 255, 255, 0.07);
+    margin: 4px 2px;
+  }
+}
+
+.ant-popover .ant-popover-arrow::before,
+.ant-tooltip .ant-tooltip-arrow::before {
+  background: #1f232c !important;
+}
+
+.ant-tooltip .ant-tooltip-inner {
+  background: rgba(28, 32, 40, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 11px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+.ant-message .ant-message-notice-content {
+  background: rgba(26, 29, 36, 0.96) !important;
+  color: var(--studio-text) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+  padding: 7px 13px;
+  font-size: 12px;
+}
+
+/* 8. Upload Dragger：精致暗色虚线投放区 */
+.ant-upload-wrapper .ant-upload-drag {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+
+  &:hover {
+    border-color: #4c8bf5;
+    background: rgba(76, 139, 245, 0.06);
+  }
+}
+
+/* 9. Tag & Empty：克制工作室配色 */
+.ant-tag {
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.ant-empty-description {
+  color: var(--studio-text-muted) !important;
+  font-size: 12px;
 }
 
 /* 统一紧凑检查器分区样式 */

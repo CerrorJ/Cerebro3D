@@ -224,15 +224,28 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
         </div>
       </div>
 
-      {/* 模式 1：多关键帧时间轴 */}
+      {/* 模式 1：多关键帧时间轴（标尺与下方轨道左列严格 190px 1:1 对齐，点击轨道可直接跳转时间） */}
       {mode === 'keyframes' && (
         <div className="studio-timeline__tracks" style={{ padding: '6px 12px 10px' }}>
-          {/* 全局时间标尺拖动条 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <span style={{ fontSize: 11, color: 'var(--studio-text-muted)', minWidth: 56 }}>
-              时间游标
-            </span>
-            <div style={{ flex: 1 }}>
+          {/* 全局时间标尺与游标拖动条（与下方每条轨道严格左对齐） */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
+            <div
+              style={{
+                width: 190,
+                flexShrink: 0,
+                fontSize: 11,
+                color: 'var(--studio-text-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span>时间游标</span>
+              <span className="tabular-nums" style={{ color: '#60a5fa', fontWeight: 600 }}>
+                {keyframeTime.toFixed(2)}s
+              </span>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <Slider
                 min={0}
                 max={keyframeDuration}
@@ -240,8 +253,24 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                 value={keyframeTime}
                 tooltip={{ formatter: (v) => `${Number(v || 0).toFixed(2)}s` }}
                 onChange={(v) => onKeyframeTimeChange?.(v)}
+                style={{ margin: '4px 0 2px' }}
               />
+              <div
+                className="tabular-nums"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 9,
+                  color: 'var(--studio-text-muted)',
+                  userSelect: 'none',
+                }}
+              >
+                {[0, 0.25, 0.5, 0.75, 1].map((r) => (
+                  <span key={r}>{(keyframeDuration * r).toFixed(1)}s</span>
+                ))}
+              </div>
             </div>
+            <span style={{ width: 42, flexShrink: 0 }} />
           </div>
 
           {keyframeTracks.length === 0 ? (
@@ -250,26 +279,50 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                 fontSize: 11,
                 color: 'var(--studio-text-muted)',
                 textAlign: 'center',
-                padding: '12px 0',
+                padding: '10px 0',
               }}
             >
-              操作步骤：① 选中任意 3D 对象 → ② 点击右上角「打关键帧」记录 0.0s 起始姿态 → ③ 拖动时间游标到 3.0s，移动/旋转/变色后再点「打关键帧」→ ④ 点击播放！
+              使用流程：① 选中任意 3D 物体 → ② 在 0.0s 点「打关键帧」→ ③ 拖动蓝色游标到 3.0s → ④ 在 3D 视口移动/旋转/改色物体 → ⑤ 再点「打关键帧」→ ⑥ 点 ▶ 播放！
             </div>
           ) : (
             keyframeTracks.map((track) => (
               <div
                 key={track.objectId}
                 className="timeline-track"
-                style={{ alignItems: 'center', gap: 10, padding: '6px 8px' }}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '6px 0',
+                }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 185 }}>
-                  <span className="track-name" title={track.objectName}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    width: 190,
+                    flexShrink: 0,
+                  }}
+                >
+                  <span
+                    className="track-name"
+                    title={track.objectName}
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      fontSize: 11,
+                    }}
+                  >
                     {track.objectName}
                   </span>
                   <Select
                     size="small"
                     value={track.easing}
-                    style={{ width: 84 }}
+                    style={{ width: 82, flexShrink: 0 }}
                     onChange={(v) => onKeyframeEasingChange?.(track.objectId, v)}
                     options={[
                       { value: 'easeInOut', label: '缓入缓出' },
@@ -279,18 +332,25 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                   />
                 </div>
 
-                {/* 关键帧菱形节点轨道 */}
+                {/* 关键帧菱形节点轨道（点击任意处即可精确跳转时间） */}
                 <div
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                    onKeyframeTimeChange?.(parseFloat((ratio * keyframeDuration).toFixed(2)));
+                  }}
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     position: 'relative',
-                    height: 22,
-                    background: 'rgba(255,255,255,0.03)',
+                    height: 24,
+                    background: 'rgba(255,255,255,0.035)',
                     borderRadius: 4,
                     border: '1px solid var(--studio-border-subtle)',
+                    cursor: 'pointer',
                   }}
                 >
-                  {/* 红色播放游标线 */}
+                  {/* 蓝色播放游标线 */}
                   <div
                     style={{
                       position: 'absolute',
@@ -307,13 +367,17 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
                     return (
                       <Tooltip
                         key={kf.id}
-                        title={`${kf.time.toFixed(2)}s（点击跳转，右键删除）`}
+                        title={`${kf.time.toFixed(2)}s（左键跳转该帧，右键删除该帧）`}
                       >
                         <button
                           type="button"
-                          onClick={() => onKeyframeTimeChange?.(kf.time)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onKeyframeTimeChange?.(kf.time);
+                          }}
                           onContextMenu={(e) => {
                             e.preventDefault();
+                            e.stopPropagation();
                             onDeleteKeyframe?.(track.objectId, kf.id);
                           }}
                           style={{
@@ -337,7 +401,13 @@ const AnimationTimeline: React.FC<StudioTimelineProps> = ({
 
                 <span
                   className="tabular-nums"
-                  style={{ fontSize: 10, color: 'var(--studio-text-muted)', minWidth: 36 }}
+                  style={{
+                    fontSize: 10,
+                    color: 'var(--studio-text-muted)',
+                    width: 42,
+                    flexShrink: 0,
+                    textAlign: 'right',
+                  }}
                 >
                   {track.keyframes.length} 帧
                 </span>

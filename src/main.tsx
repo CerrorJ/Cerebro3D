@@ -4,6 +4,7 @@ import { ConfigProvider, App as AntdApp } from 'antd'
 import { Provider } from 'react-redux'
 import { store } from '@/store'
 import antdTheme from '@/theme/antd-theme'
+import { StudioFeedbackBridge } from '@/services/studioFeedback'
 import './styles/globals.scss'
 import App from '@/App.tsx'
 
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
     <Provider store={store}>
       <ConfigProvider theme={antdTheme}>
         <AntdApp>
+          <StudioFeedbackBridge />
           <App />
         </AntdApp>
       </ConfigProvider>

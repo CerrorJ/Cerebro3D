@@ -329,9 +329,69 @@
 
     .form-label,
     .info-label,
-    .control-label {
+    .control-label,
+    .config-label {
       color: var(--studio-text-secondary) !important;
       font-size: 11px !important;
+      font-weight: 400 !important;
+    }
+
+    .config-value,
+    .slider-value {
+      color: var(--studio-text) !important;
+      font-family: var(--studio-font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px !important;
+    }
+
+    .config-section {
+      padding: 6px 2px 10px !important;
+    }
+
+    .config-item {
+      margin-bottom: 10px !important;
+
+      &:last-child {
+        margin-bottom: 0 !important;
+      }
+    }
+
+    .config-group {
+      margin-bottom: 12px !important;
+    }
+
+    .config-row {
+      min-height: 24px;
+    }
+
+    .effect-group,
+    .effect-preview {
+      background: var(--studio-bg-surface) !important;
+      border: 1px solid var(--studio-border-subtle) !important;
+      border-radius: 6px !important;
+      padding: 10px !important;
+    }
+
+    /* 统一细滚动条，覆盖旧子面板的粗灰轨道 */
+    &::-webkit-scrollbar,
+    *::-webkit-scrollbar {
+      width: 5px !important;
+      height: 5px !important;
+    }
+
+    &::-webkit-scrollbar-track,
+    *::-webkit-scrollbar-track {
+      background: transparent !important;
+    }
+
+    &::-webkit-scrollbar-thumb,
+    *::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.13) !important;
+      border-radius: 999px !important;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.25) !important;
+      }
     }
   }
 }

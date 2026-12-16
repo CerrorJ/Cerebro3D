@@ -103,7 +103,7 @@ const SHORTCUT_GROUPS = [
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { message } = AntdApp.useApp();
+  const { message, modal } = AntdApp.useApp();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeNav, setActiveNav] = useState<NavTab>('projects');
@@ -292,7 +292,7 @@ const HomePage: React.FC = () => {
       danger: true,
       onClick: ({ domEvent }) => {
         domEvent.stopPropagation();
-        Modal.confirm({
+        modal.confirm({
           title: `删除「${project.title}」？`,
           content: '删除后无法恢复该本地项目的场景快照。',
           okText: '确认删除',
