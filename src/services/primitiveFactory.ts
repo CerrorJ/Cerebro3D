@@ -308,6 +308,7 @@ export interface CreatePrimitiveOptions {
   position?: { x: number; y: number; z: number };
   rotation?: { x: number; y: number; z: number }; // 弧度
   scale?: { x: number; y: number; z: number };
+  geometryParams?: ParametricGeometryParams;
 }
 
 export type ParametricGeometryParams = Record<string, number>;
@@ -652,8 +653,11 @@ export function createBuiltinObject(
     obj = createAssembly(kind as PropAssemblyType, name);
   } else {
     const primKind = kind as PrimitiveType;
-    const defaultParams = getDefaultGeometryParams(primKind);
-    const geometry = createGeometryByType(primKind, defaultParams);
+    const mergedParams = {
+      ...getDefaultGeometryParams(primKind),
+      ...(options.geometryParams || {}),
+    };
+    const geometry = createGeometryByType(primKind, mergedParams);
     const material = new THREE.MeshStandardMaterial({
       color: new THREE.Color(options.color || meta?.defaultColor || '#8b95a5'),
       metalness: options.metalness ?? meta?.defaultMetalness ?? 0.2,
@@ -670,7 +674,7 @@ export function createBuiltinObject(
     mesh.userData = {
       builtinKind: primKind,
       isPrimitive: true,
-      geometryParams: defaultParams,
+      geometryParams: mergedParams,
     };
     obj = mesh;
   }

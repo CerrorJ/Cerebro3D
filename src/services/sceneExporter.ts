@@ -58,6 +58,7 @@ function sanitizeFilename(name: string): string {
  */
 export function serializeSceneSnapshot(params: {
   scene3DService: Scene3DService;
+  lockedMap?: Record<string, boolean>;
   sceneConfig?: any;
   lightingConfig?: any;
   cameraConfig?: any;
@@ -104,6 +105,7 @@ export function serializeSceneSnapshot(params: {
       name: obj.name || id,
       builtinKind: resolvedKind,
       visible: obj.visible,
+      locked: params.lockedMap?.[id],
       castShadow: obj.castShadow,
       receiveShadow: obj.receiveShadow,
       renderOrder: obj.renderOrder,
@@ -145,6 +147,7 @@ export function serializeSceneSnapshot(params: {
 export async function serializeSceneSnapshotAsync(params: {
   projectId: string;
   scene3DService: Scene3DService;
+  lockedMap?: Record<string, boolean>;
   sceneConfig?: any;
   lightingConfig?: any;
   cameraConfig?: any;
@@ -197,8 +200,13 @@ export async function exportSceneToGLTF(
   const exportGroup = new THREE.Group();
   exportGroup.name = projectTitle || 'Cerebro3D_Scene';
   objects.forEach((obj) => {
+    // 跳过独立场景光源的编辑态灯泡/辅助线框，避免污染导出的成品模型
+    if (obj.userData?.isSceneLight) return;
     exportGroup.add(obj.clone(true));
   });
+  if (exportGroup.children.length === 0) {
+    return { success: false, message: '场景中没有可导出的 3D 网格对象' };
+  }
 
   const exporter = new GLTFExporter();
   const baseName = sanitizeFilename(projectTitle);

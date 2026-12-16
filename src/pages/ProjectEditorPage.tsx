@@ -10,7 +10,21 @@
 
 import React, { useCallback, useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { App, Modal, Input, Slider, Switch, ColorPicker, Button, Segmented, Upload } from 'antd';
+import {
+  App,
+  Modal,
+  Input,
+  InputNumber,
+  Slider,
+  Switch,
+  ColorPicker,
+  Button,
+  Segmented,
+  Upload,
+  Select,
+  Tag,
+  Checkbox,
+} from 'antd';
 import type { MenuProps } from 'antd';
 import {
   AimOutlined,
@@ -38,6 +52,7 @@ import {
 } from '@/components/ProjectEditor';
 import ImportPanel from '@/components/ProjectEditor/topToolbar/ImportPanel';
 import { CommandPalette, type CommandPaletteItem } from '@/components/ProjectEditor/CommandPalette';
+import { AiCopilotModal } from '@/components/ProjectEditor/AiCopilotModal';
 import type {
   RightSidebarTabType,
   BottomPanelType,
@@ -116,6 +131,7 @@ import {
 } from '@/services/sceneExporter';
 import {
   exportStandaloneHTMLViewer,
+  exportSceneToUSDZ,
   generateR3FCodeSnippet,
   downloadR3FCodeFile,
   type HotspotAnnotation,
@@ -128,12 +144,39 @@ import {
 } from '@/services/textSvgExtruder';
 import {
   SCENE_LIGHT_ASSETS,
+  INTERACTION_PRESETS,
   createSceneLightObject,
   updateSceneLightParams,
   type ObjectInteractionConfig,
   type SceneLightKind,
   type SceneLightParams,
 } from '@/services/interactionEngine';
+import {
+  PROCEDURAL_TEXTURE_PRESETS,
+  applyProceduralTextureToObject,
+  type ProceduralTextureId,
+} from '@/services/proceduralTextures';
+import {
+  generateArrayOrScatterClones,
+  performCSGBoolean,
+  type CSGOperation,
+} from '@/services/modelingTools';
+import {
+  diagnoseSceneAssets,
+  optimizeSceneAssets,
+  type SceneDiagnosticsReport,
+} from '@/services/assetOptimizer';
+import {
+  captureObjectKeyframe,
+  type KeyframeEasing,
+  type ObjectKeyframeTrack,
+} from '@/services/keyframeEngine';
+import {
+  captureCurrentSceneAsVariant,
+  applyVariantToScene,
+  type SceneVariant,
+} from '@/services/variantManager';
+import type { AiSceneAction } from '@/services/aiSceneCopilot';
 import { loadBinaryAsset, parseGLBBufferToObject3D } from '@/services/assetBinaryStore';
 import './styles/ProjectEditorPage.scss';
 
@@ -221,6 +264,35 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
 
   const [r3fModalOpen, setR3fModalOpen] = useState(false);
   const [r3fCodeText, setR3fCodeText] = useState('');
+
+  // 多关键帧时间轴、产品 SKU 变体、AI 场景助手、高级建模（阵列/布尔）、资产性能体检
+  const [keyframeTracks, setKeyframeTracks] = useState<ObjectKeyframeTrack[]>([]);
+  const [keyframeTime, setKeyframeTime] = useState(0);
+  const [keyframeDuration, setKeyframeDuration] = useState(6);
+  const [keyframePlaying, setKeyframePlaying] = useState(false);
+
+  const [variants, setVariants] = useState<SceneVariant[]>([]);
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+
+  const [aiCopilotOpen, setAiCopilotOpen] = useState(false);
+
+  const [modelingModalOpen, setModelingModalOpen] = useState(false);
+  const [modelingTab, setModelingTab] = useState<'array' | 'csg'>('array');
+  const [arrayMode, setArrayMode] = useState<'linear' | 'radial' | 'scatter'>('linear');
+  const [arrayCount, setArrayCount] = useState(5);
+  const [arraySpacingX, setArraySpacingX] = useState(1.8);
+  const [arraySpacingZ, setArraySpacingZ] = useState(0);
+  const [arrayRadius, setArrayRadius] = useState(3.2);
+  const [csgOp, setCsgOp] = useState<CSGOperation>('subtract');
+  const [csgTargetA, setCsgTargetA] = useState<string>('');
+  const [csgTargetB, setCsgTargetB] = useState<string>('');
+  const [csgHideSources, setCsgHideSources] = useState(true);
+
+  const [diagnosticsModalOpen, setDiagnosticsModalOpen] = useState(false);
+  const [diagnosticsReport, setDiagnosticsReport] = useState<SceneDiagnosticsReport | null>(null);
+  const [optNormals, setOptNormals] = useState(true);
+  const [optMergeMats, setOptMergeMats] = useState(true);
+  const [optGround, setOptGround] = useState(false);
 
   const cameraControlRef = useRef<CameraControlRef | null>(null);
   const viewportExportRef = useRef<ViewportExportHandle | null>(null);
@@ -349,14 +421,17 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       objectId: string,
       obj: THREE.Object3D,
       displayName: string,
-      options: { recordUndo?: boolean; autoSelect?: boolean } = {}
+      options: { recordUndo?: boolean; autoSelect?: boolean; lockedOverride?: boolean } = {}
     ) => {
-      const { recordUndo = true, autoSelect = true } = options;
+      const { recordUndo = true, autoSelect = true, lockedOverride } = options;
 
       const addResult = scene3DService.addObject(objectId, obj);
       if (!addResult.success) return null;
 
       const node = buildNodeForObject(objectId, obj, displayName);
+      if (typeof lockedOverride === 'boolean') {
+        node.locked = lockedOverride;
+      }
 
       dispatch(addSceneNode({ parentId: 'scene', node }));
       if (autoSelect) {
@@ -435,6 +510,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         setHotspots(snap.hotspots || []);
         setBookmarks(snap.bookmarks || []);
         setInteractions(snap.interactions || {});
+        setKeyframeTracks((snap.keyframes as ObjectKeyframeTrack[]) || []);
+        setVariants((snap.variants as SceneVariant[]) || []);
 
         let restoredCount = 0;
         for (const item of snap.objects as SerializedObject[]) {
@@ -481,6 +558,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
               position: item.position,
               rotation: item.rotation,
               scale: item.scale,
+              geometryParams: item.userData?.geometryParams,
             });
             if (item.material && !obj.userData?.isAssembly) {
               const mesh = findPrimaryMesh(obj);
@@ -536,6 +614,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           insertObjectIntoScene(item.id, obj, item.name, {
             recordUndo: false,
             autoSelect: false,
+            lockedOverride: item.locked,
           });
           restoredCount++;
         }
@@ -1404,11 +1483,24 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     message.success(`已为「${selectedObject3D.name}」创建并播放 360° 旋转动画`);
   }, [selectedObject3D, selectedNodeId, findTopObjectNodeId, animationControl, panelsProps, message]);
 
+  const collectLockedMap = useCallback((): Record<string, boolean> => {
+    const map: Record<string, boolean> = {};
+    const walk = (nodes: SceneNode[]) => {
+      nodes.forEach((n) => {
+        if (n.objectId) map[n.objectId] = Boolean(n.locked);
+        if (n.children) walk(n.children);
+      });
+    };
+    walk(sceneNodes);
+    return map;
+  }, [sceneNodes]);
+
   const handleSaveProject = useCallback(
     async (silent = false) => {
       const snapshot = await serializeSceneSnapshotAsync({
         projectId: activeProjectId,
         scene3DService,
+        lockedMap: collectLockedMap(),
         sceneConfig,
         lightingConfig,
         cameraConfig,
@@ -1419,6 +1511,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       snapshot.hotspots = hotspots;
       snapshot.bookmarks = bookmarks;
       snapshot.interactions = interactions;
+      snapshot.keyframes = keyframeTracks;
+      snapshot.variants = variants;
 
       const thumbnail =
         captureViewportDataURL('image/jpeg', 0.8) || storedProjectRef.current?.thumbnail;
@@ -1467,6 +1561,9 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       hotspots,
       bookmarks,
       interactions,
+      keyframeTracks,
+      variants,
+      collectLockedMap,
       projectTitle,
       routeState?.templateId,
       addHistory,
@@ -1673,6 +1770,386 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     }
   }, [recordingProgress, projectTitle, message]);
 
+  const handleExportUSDZ = useCallback(async () => {
+    const hide = message.loading('正在生成 AR 实景模型 (.usdz)...', 0);
+    const res = await exportSceneToUSDZ(scene3DService, projectTitle);
+    hide();
+    if (res.success) message.success(res.message);
+    else message.warning(res.message);
+  }, [scene3DService, projectTitle, message]);
+
+  /* ---------------- 多关键帧时间轴、SKU 变体、阵列/CSG建模、性能体检、AI 场景助手 ---------------- */
+  const handleAddKeyframe = useCallback(() => {
+    if (!selectedObject3D || !selectedRootObjectId) {
+      message.info('请先在视口或大纲中选中一个 3D 对象');
+      return;
+    }
+    const kf = captureObjectKeyframe(selectedObject3D, keyframeTime);
+    setKeyframeTracks((prev) => {
+      const idx = prev.findIndex((t) => t.objectId === selectedRootObjectId);
+      if (idx === -1) {
+        return [
+          ...prev,
+          {
+            objectId: selectedRootObjectId,
+            objectName: selectedObject3D.name || selectedRootObjectId,
+            easing: 'easeInOut',
+            keyframes: [kf],
+          },
+        ];
+      }
+      const next = [...prev];
+      const filtered = next[idx].keyframes.filter((k) => Math.abs(k.time - kf.time) > 0.05);
+      next[idx] = {
+        ...next[idx],
+        keyframes: [...filtered, kf].sort((a, b) => a.time - b.time),
+      };
+      return next;
+    });
+    markDirty();
+    message.success(`已在 ${keyframeTime.toFixed(2)}s 为「${selectedObject3D.name}」打下关键帧`);
+  }, [selectedObject3D, selectedRootObjectId, keyframeTime, markDirty, message]);
+
+  const handleDeleteKeyframe = useCallback(
+    (objectId: string, keyframeId: string) => {
+      setKeyframeTracks((prev) =>
+        prev
+          .map((t) =>
+            t.objectId === objectId
+              ? { ...t, keyframes: t.keyframes.filter((k) => k.id !== keyframeId) }
+              : t
+          )
+          .filter((t) => t.keyframes.length > 0)
+      );
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const handleKeyframeEasingChange = useCallback(
+    (objectId: string, easing: KeyframeEasing) => {
+      setKeyframeTracks((prev) =>
+        prev.map((t) => (t.objectId === objectId ? { ...t, easing } : t))
+      );
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const handleCaptureVariant = useCallback(
+    (name: string) => {
+      const v = captureCurrentSceneAsVariant(scene3DService, name, selectedRootObjectId);
+      if (v.overrides.length === 0) {
+        message.warning('当前场景暂无可捕获材质的 3D 模型');
+        return;
+      }
+      setVariants((prev) => [...prev, v]);
+      setActiveVariantId(v.id);
+      markDirty();
+      message.success(`已保存 SKU 变体方案「${v.name}」（覆盖 ${v.overrides.length} 个模型）`);
+    },
+    [scene3DService, selectedRootObjectId, markDirty, message]
+  );
+
+  const handleApplyVariant = useCallback(
+    (variant: SceneVariant) => {
+      const count = applyVariantToScene(scene3DService, variant);
+      setActiveVariantId(variant.id);
+      refreshSelectedObjectState();
+      markDirty();
+      message.success(`已切换至变体「${variant.name}」（更新 ${count} 个模型材质）`);
+    },
+    [scene3DService, refreshSelectedObjectState, markDirty, message]
+  );
+
+  const handleDeleteVariant = useCallback(
+    (variantId: string) => {
+      setVariants((prev) => prev.filter((v) => v.id !== variantId));
+      setActiveVariantId((curr) => (curr === variantId ? null : curr));
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const meshObjectList = useMemo(() => {
+    const list: { id: string; name: string }[] = [];
+    scene3DService.getAllObjects().forEach((obj, id) => {
+      if (!obj.userData?.isSceneLight) {
+        list.push({ id, name: obj.name || id });
+      }
+    });
+    return list;
+  }, [scene3DService, sceneNodes]);
+
+  const handleOpenModelingTools = useCallback(() => {
+    const selectedRoots = selectedNodeIds
+      .map((id) => findTopObjectNodeId(id))
+      .filter((id): id is string => Boolean(id));
+    if (selectedRoots.length >= 2) {
+      setCsgTargetA(selectedRoots[0]);
+      setCsgTargetB(selectedRoots[1]);
+      setModelingTab('csg');
+    } else if (meshObjectList.length >= 2) {
+      setCsgTargetA(selectedRootObjectId || meshObjectList[0].id);
+      const other = meshObjectList.find((m) => m.id !== (selectedRootObjectId || meshObjectList[0].id));
+      setCsgTargetB(other?.id || meshObjectList[1].id);
+    }
+    setModelingModalOpen(true);
+  }, [selectedNodeIds, findTopObjectNodeId, meshObjectList, selectedRootObjectId]);
+
+  const handleRunArrayOrScatter = useCallback(
+    (override?: { mode: 'linear' | 'radial' | 'scatter'; count: number }) => {
+      if (!selectedObject3D) {
+        message.info('请先在视口或大纲中选中要阵列复制的 3D 对象');
+        return 0;
+      }
+      const mode = override?.mode ?? arrayMode;
+      const count = override?.count ?? arrayCount;
+      const clones = generateArrayOrScatterClones(selectedObject3D, {
+        mode,
+        count,
+        spacingX: arraySpacingX,
+        spacingZ: arraySpacingZ,
+        radius: arrayRadius,
+      });
+
+      const createdPairs: { id: string; obj: THREE.Object3D; node: SceneNode }[] = [];
+      clones.forEach((c, idx) => {
+        const id = `arr_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+        const node = insertObjectIntoScene(id, c, c.name, { recordUndo: false, autoSelect: false });
+        if (node) createdPairs.push({ id, obj: c, node });
+      });
+
+      if (createdPairs.length > 0) {
+        pushCommand({
+          description: `批量阵列生成 ${createdPairs.length} 个副本`,
+          actionType: 'create',
+          targetType: 'object',
+          targetName: selectedObject3D.name || '阵列',
+          undo: () => {
+            dispatch(selectNode(null));
+            createdPairs.forEach((p) => {
+              dispatch(removeSceneNode(p.id));
+              scene3DService.removeObject(p.id);
+            });
+          },
+          redo: () => {
+            createdPairs.forEach((p) => {
+              scene3DService.addObject(p.id, p.obj);
+              dispatch(addSceneNode({ parentId: 'scene', node: p.node }));
+            });
+          },
+        });
+        markDirty();
+        setModelingModalOpen(false);
+        message.success(`已生成 ${createdPairs.length} 个阵列副本`);
+      }
+      return createdPairs.length;
+    },
+    [
+      selectedObject3D,
+      arrayMode,
+      arrayCount,
+      arraySpacingX,
+      arraySpacingZ,
+      arrayRadius,
+      insertObjectIntoScene,
+      pushCommand,
+      dispatch,
+      scene3DService,
+      markDirty,
+      message,
+    ]
+  );
+
+  const handleRunCSGBoolean = useCallback(() => {
+    if (!csgTargetA || !csgTargetB || csgTargetA === csgTargetB) {
+      message.warning('请选择两个不同的 3D 网格对象作为主体 A 与切割体 B');
+      return;
+    }
+    const objA = scene3DService.getObject(csgTargetA);
+    const objB = scene3DService.getObject(csgTargetB);
+    if (!objA || !objB) {
+      message.warning('未找到选定的 3D 对象');
+      return;
+    }
+    const res = performCSGBoolean(objA, objB, csgOp);
+    if (!res.mesh) {
+      message.warning(res.error || '布尔运算失败');
+      return;
+    }
+    const newId = `csg_${csgOp}_${Date.now()}`;
+    insertObjectIntoScene(newId, res.mesh, res.mesh.name, { recordUndo: true, autoSelect: true });
+    if (csgHideSources) {
+      scene3DService.setObjectVisibility(csgTargetA, false);
+      scene3DService.setObjectVisibility(csgTargetB, false);
+      dispatch(updateSceneNode({ nodeId: csgTargetA, updates: { visible: false } }));
+      dispatch(updateSceneNode({ nodeId: csgTargetB, updates: { visible: false } }));
+    }
+    setModelingModalOpen(false);
+    message.success(`布尔运算完成：已生成「${res.mesh.name}」`);
+  }, [csgTargetA, csgTargetB, csgOp, csgHideSources, scene3DService, insertObjectIntoScene, dispatch, message]);
+
+  const handleOpenDiagnostics = useCallback(() => {
+    setDiagnosticsReport(diagnoseSceneAssets(scene3DService));
+    setDiagnosticsModalOpen(true);
+  }, [scene3DService]);
+
+  const handleRunOptimize = useCallback(() => {
+    const res = optimizeSceneAssets(scene3DService, {
+      recomputeNormals: optNormals,
+      mergeDuplicateMaterials: optMergeMats,
+      groundFloating: optGround,
+    });
+    setDiagnosticsReport(diagnoseSceneAssets(scene3DService));
+    refreshSelectedObjectState();
+    markDirty();
+    message.success(
+      `优化完成：重算法线 ${res.recomputedNormals} 处 · 合并重复材质 ${res.mergedMaterials} 处 · 贴地校准 ${res.groundedObjects} 个对象`
+    );
+  }, [scene3DService, optNormals, optMergeMats, optGround, refreshSelectedObjectState, markDirty, message]);
+
+  const handleExecuteAiActions = useCallback(
+    (actions: AiSceneAction[]): string[] => {
+      const logsOut: string[] = [];
+      let latestTargetObj: THREE.Object3D | null = selectedObject3D;
+      let latestTargetId: string | null = selectedRootObjectId;
+
+      for (const act of actions) {
+        if (act.type === 'add_object') {
+          const count = Math.max(1, Math.min(12, act.count || 1));
+          for (let i = 0; i < count; i++) {
+            const obj = createBuiltinObject(act.kind);
+            if (count > 1) {
+              obj.position.x += (i - (count - 1) / 2) * 1.7;
+            }
+            const id = `ai_${act.kind}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`;
+            insertObjectIntoScene(id, obj, obj.name, { recordUndo: true, autoSelect: true });
+            latestTargetObj = obj;
+            latestTargetId = id;
+          }
+          logsOut.push(`已添加 ${count} 个「${act.kind}」`);
+        } else if (act.type === 'add_text') {
+          const obj = createExtrudedTextObject({ text: act.text, depth: 0.32, bevelEnabled: true });
+          if (obj) {
+            const id = `ai_text_${Date.now()}`;
+            insertObjectIntoScene(id, obj, obj.name, { recordUndo: true, autoSelect: true });
+            latestTargetObj = obj;
+            latestTargetId = id;
+            logsOut.push(`已生成 3D 立体文字「${act.text}」`);
+          }
+        } else if (act.type === 'add_light') {
+          handleAddSceneLight(act.kind);
+          logsOut.push(`已添加可拖拽独立光源（${act.kind}）`);
+        } else if (act.type === 'apply_material') {
+          if (latestTargetObj) {
+            applyMaterialPreset(act.presetId);
+            logsOut.push(`已应用物理材质预设：${act.presetId}`);
+          } else {
+            logsOut.push('跳过材质应用：请先创建或选中一个模型');
+          }
+        } else if (act.type === 'apply_texture') {
+          if (latestTargetObj) {
+            applyProceduralTextureToObject(latestTargetObj, act.textureId, 2, 2);
+            refreshSelectedObjectState();
+            markDirty();
+            logsOut.push(`已应用离线程序化 PBR 纹理：${act.textureId}`);
+          } else {
+            logsOut.push('跳过纹理应用：请先创建或选中一个模型');
+          }
+        } else if (act.type === 'set_hdri') {
+          dispatch(
+            updateSceneConfig({
+              environment: {
+                type: 'preset',
+                preset: act.presetId,
+                intensity: sceneConfig.environment.intensity ?? 1,
+              },
+            })
+          );
+          markDirty();
+          logsOut.push(`已切换环境反射贴图：${act.presetId}`);
+        } else if (act.type === 'set_shading') {
+          setShadingMode(act.mode);
+          logsOut.push(`已切换视口着色模式：${act.mode}`);
+        } else if (act.type === 'set_reflective_floor' || act.type === 'set_contact_shadows') {
+          const curStage = sceneConfig.studioStage || {
+            contactShadows: true,
+            shadowOpacity: 0.52,
+            shadowBlur: 2.2,
+            reflectiveFloor: false,
+            reflectorMirror: 0.48,
+            reflectorRoughness: 0.35,
+            reflectorColor: '#171a21',
+          };
+          dispatch(
+            updateSceneConfig({
+              studioStage: {
+                ...curStage,
+                ...(act.type === 'set_reflective_floor'
+                  ? { reflectiveFloor: act.enabled }
+                  : { contactShadows: act.enabled }),
+              },
+            })
+          );
+          markDirty();
+          logsOut.push(
+            act.type === 'set_reflective_floor'
+              ? `${act.enabled ? '开启' : '关闭'}了镜面反射展台`
+              : `${act.enabled ? '开启' : '关闭'}了柔和接触阴影`
+          );
+        } else if (act.type === 'array_selected') {
+          if (latestTargetObj) {
+            const clones = generateArrayOrScatterClones(latestTargetObj, {
+              mode: act.mode,
+              count: act.count,
+              radius: 3.2,
+              spacingX: 1.8,
+            });
+            clones.forEach((c, idx) => {
+              const id = `ai_arr_${Date.now()}_${idx}`;
+              insertObjectIntoScene(id, c, c.name, { recordUndo: false, autoSelect: false });
+            });
+            markDirty();
+            logsOut.push(`已执行 ${act.mode} 阵列生成 ${clones.length} 个副本`);
+          }
+        } else if (act.type === 'add_interaction') {
+          const preset = INTERACTION_PRESETS.find((p) => p.id === act.presetId);
+          if (preset && latestTargetId) {
+            setInteractions((prev) => ({ ...prev, [latestTargetId!]: { ...preset.config } }));
+            markDirty();
+            logsOut.push(`已绑定交互状态「${preset.name}」`);
+          }
+        } else if (act.type === 'add_turntable') {
+          handleCreateTurntableAnimation();
+          logsOut.push('已创建 360° 展示旋转动画');
+        } else if (act.type === 'toggle_preview') {
+          if (act.enabled !== previewMode) {
+            handleTogglePreviewMode();
+            logsOut.push(act.enabled ? '已进入交互预览模式' : '已退出交互预览模式');
+          }
+        }
+      }
+
+      return logsOut;
+    },
+    [
+      selectedObject3D,
+      selectedRootObjectId,
+      insertObjectIntoScene,
+      handleAddSceneLight,
+      applyMaterialPreset,
+      refreshSelectedObjectState,
+      markDirty,
+      dispatch,
+      sceneConfig.environment.intensity,
+      sceneConfig.studioStage,
+      handleCreateTurntableAnimation,
+      previewMode,
+      handleTogglePreviewMode,
+    ]
+  );
+
   const handleExportStandaloneHTML = useCallback(async () => {
     const hide = message.loading('正在打包独立交互式 HTML 展示页...', 0);
     try {
@@ -1682,6 +2159,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         backgroundColor: sceneConfig.background?.color || '#16181d',
         hotspots,
         bookmarks,
+        interactions,
+        variants,
       });
       hide();
       if (res.success) message.success(res.message);
@@ -1690,7 +2169,16 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       hide();
       message.error(`导出失败: ${err instanceof Error ? err.message : '未知错误'}`);
     }
-  }, [scene3DService, projectTitle, sceneConfig.background?.color, hotspots, bookmarks, message]);
+  }, [
+    scene3DService,
+    projectTitle,
+    sceneConfig.background?.color,
+    hotspots,
+    bookmarks,
+    interactions,
+    variants,
+    message,
+  ]);
 
   const handleExportGLB = useCallback(async () => {
     const res = await exportSceneToGLTF(scene3DService, projectTitle, true);
@@ -1716,6 +2204,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
   const handleExportJSON = useCallback(() => {
     const snapshot = serializeSceneSnapshot({
       scene3DService,
+      lockedMap: collectLockedMap(),
       sceneConfig,
       lightingConfig,
       cameraConfig,
@@ -1726,10 +2215,13 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     snapshot.hotspots = hotspots;
     snapshot.bookmarks = bookmarks;
     snapshot.interactions = interactions;
+    snapshot.keyframes = keyframeTracks;
+    snapshot.variants = variants;
     exportSceneToJSON(snapshot, projectTitle);
     message.success(`已导出 ${projectTitle}.cerebro.json`);
   }, [
     scene3DService,
+    collectLockedMap,
     sceneConfig,
     lightingConfig,
     cameraConfig,
@@ -1739,6 +2231,8 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     hotspots,
     bookmarks,
     interactions,
+    keyframeTracks,
+    variants,
     projectTitle,
     message,
   ]);
@@ -1757,6 +2251,10 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     setMeasurePoints([]);
     setInteractions({});
     setActiveInteractionIds({});
+    setKeyframeTracks([]);
+    setKeyframePlaying(false);
+    setVariants([]);
+    setActiveVariantId(null);
     clearCommands();
     markDirty();
     addHistory({
@@ -2090,7 +2588,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       });
     });
 
-    // 4. PBR 材质预设
+    // 4. PBR 材质预设与离线程序化纹理
     MATERIAL_PRESETS.forEach((mat) => {
       items.push({
         id: `mat_${mat.id}`,
@@ -2102,8 +2600,52 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       });
     });
 
+    PROCEDURAL_TEXTURE_PRESETS.forEach((pt) => {
+      items.push({
+        id: `ptex_${pt.id}`,
+        title: `程序化纹理：${pt.name}`,
+        subtitle: pt.description,
+        group: 'PBR 材质',
+        keywords: `texture procedural pbr ${pt.id} ${pt.name}`,
+        run: () => panelsProps.onApplyProceduralTexture?.(pt.id as ProceduralTextureId),
+      });
+    });
+
     // 5. 视口专业工具
     items.push(
+      {
+        id: 'tool_ai_copilot',
+        title: '打开 AI 自然语言场景助手...',
+        subtitle: '自然语言一键创建模型、调整材质灯光与交互',
+        group: '视口工具',
+        keywords: 'ai copilot prompt chat 智能 助手 自然语言',
+        run: () => setAiCopilotOpen(true),
+      },
+      {
+        id: 'tool_modeling',
+        title: '高级建模：线性/环形阵列、随机散布与布尔运算 (CSG)...',
+        group: '视口工具',
+        keywords: 'array radial scatter csg boolean union subtract 阵列 散布 布尔 挖孔',
+        run: () => handleOpenModelingTools(),
+      },
+      {
+        id: 'tool_diagnostics',
+        title: '场景资产性能体检与一键轻量化优化...',
+        group: '视口工具',
+        keywords: 'optimize diagnostics performance audit 体检 优化 面数',
+        run: () => handleOpenDiagnostics(),
+      },
+      {
+        id: 'tool_add_keyframe',
+        title: '在当前时间轴为选中对象打关键帧',
+        group: '视口工具',
+        keywords: 'keyframe timeline animation 关键帧 时间轴',
+        run: () => {
+          setBottomPanelType('animation');
+          setBottomPanelCollapsed(false);
+          handleAddKeyframe();
+        },
+      },
       {
         id: 'tool_measure',
         title: '开启 / 关闭 空间两点测距标尺',
@@ -2209,6 +2751,13 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         run: () => handleExportR3FCode(),
       },
       {
+        id: 'act_usdz',
+        title: '导出 AR 实景模型 (.usdz · iOS Quick Look)',
+        group: '保存与导出',
+        keywords: 'export ar usdz ios quicklook 增强现实',
+        run: () => handleExportUSDZ(),
+      },
+      {
         id: 'act_tpng',
         title: '导出透明底高清渲染图 1x (.png)',
         group: '保存与导出',
@@ -2261,9 +2810,14 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
     handleSaveProject,
     handleExportStandaloneHTML,
     handleExportR3FCode,
+    handleExportUSDZ,
     handleExportTransparentPNG,
     handleRecord360Video,
     handleExportGLB,
+    handleOpenModelingTools,
+    handleOpenDiagnostics,
+    handleAddKeyframe,
+    panelsProps,
   ]);
 
   const enhancedPanelsProps = {
@@ -2286,6 +2840,11 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
       ? (selectedObject3D.userData.lightParams as SceneLightParams)
       : null,
     onSceneLightParamsChange: handleSceneLightParamsChange,
+    variants,
+    activeVariantId,
+    onCaptureVariant: handleCaptureVariant,
+    onApplyVariant: handleApplyVariant,
+    onDeleteVariant: handleDeleteVariant,
   };
 
   const effectiveBottomHeight = bottomPanelCollapsed
@@ -2316,6 +2875,9 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           previewMode={previewMode}
           onTogglePreviewMode={handleTogglePreviewMode}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenAiCopilot={() => setAiCopilotOpen(true)}
+          onOpenModelingTools={handleOpenModelingTools}
+          onOpenDiagnostics={handleOpenDiagnostics}
           onAddBuiltinObject={handleAddBuiltinObject}
           onOpenTextModal={() => setTextModalOpen(true)}
           onOpenSVGModal={() => setSvgModalOpen(true)}
@@ -2340,6 +2902,7 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
           onRecord360Video={handleRecord360Video}
           onExportStandaloneHTML={handleExportStandaloneHTML}
           onExportR3FCode={handleExportR3FCode}
+          onExportUSDZ={handleExportUSDZ}
           onExportGLB={handleExportGLB}
           onExportGLTF={handleExportGLTF}
           onExportJSON={handleExportJSON}
@@ -2414,6 +2977,11 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
                 activeInteractionIds={activeInteractionIds}
                 onPreviewClick={handlePreviewClick}
                 onPreviewHover={handlePreviewHover}
+                keyframeTracks={keyframeTracks}
+                keyframeTime={keyframeTime}
+                keyframeDuration={keyframeDuration}
+                keyframePlaying={keyframePlaying}
+                onKeyframeTimeTick={setKeyframeTime}
               />
             </div>
 
@@ -2459,6 +3027,23 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
                   onSpeedChange={handleRealSpeedChange}
                   onCreateTurntableAnimation={handleCreateTurntableAnimation}
                   onClearLogs={() => dispatch(clearLogs())}
+                  keyframeTracks={keyframeTracks}
+                  keyframeTime={keyframeTime}
+                  keyframeDuration={keyframeDuration}
+                  keyframePlaying={keyframePlaying}
+                  onKeyframeTimeChange={(t) => {
+                    setKeyframePlaying(false);
+                    setKeyframeTime(t);
+                  }}
+                  onKeyframeDurationChange={setKeyframeDuration}
+                  onKeyframePlayToggle={() => setKeyframePlaying((p) => !p)}
+                  onKeyframeStop={() => {
+                    setKeyframePlaying(false);
+                    setKeyframeTime(0);
+                  }}
+                  onAddKeyframe={handleAddKeyframe}
+                  onDeleteKeyframe={handleDeleteKeyframe}
+                  onKeyframeEasingChange={handleKeyframeEasingChange}
                 />
               </ResizablePanel>
             )}
@@ -2492,6 +3077,276 @@ const ProjectEditorPage: React.FC<ProjectEditorPageProps> = ({
         onClose={() => setCommandPaletteOpen(false)}
         items={commandItems}
       />
+
+      <AiCopilotModal
+        open={aiCopilotOpen}
+        onClose={() => setAiCopilotOpen(false)}
+        onExecuteActions={handleExecuteAiActions}
+      />
+
+      {/* 高级建模工具弹窗：阵列/散布 & 布尔运算 (CSG) */}
+      <Modal
+        title="高级 3D 建模工具（阵列 / 散布 / 布尔运算）"
+        open={modelingModalOpen}
+        onCancel={() => setModelingModalOpen(false)}
+        onOk={() => (modelingTab === 'array' ? handleRunArrayOrScatter() : handleRunCSGBoolean())}
+        okText={modelingTab === 'array' ? '批量生成副本' : '执行布尔运算'}
+        cancelText="取消"
+        width={480}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+          <Segmented
+            block
+            value={modelingTab}
+            onChange={(v) => setModelingTab(v as 'array' | 'csg')}
+            options={[
+              { label: '阵列复制与随机散布', value: 'array' },
+              { label: '布尔运算 CSG（并集 / 挖孔 / 交集）', value: 'csg' },
+            ]}
+          />
+
+          {modelingTab === 'array' ? (
+            <>
+              <div style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>
+                当前源对象：{selectedObject3D?.name || '未选中（请先选中一个 3D 对象）'}
+              </div>
+              <Segmented
+                size="small"
+                block
+                value={arrayMode}
+                onChange={(v) => setArrayMode(v as 'linear' | 'radial' | 'scatter')}
+                options={[
+                  { label: '线性阵列', value: 'linear' },
+                  { label: '环形阵列', value: 'radial' },
+                  { label: '随机散布', value: 'scatter' },
+                ]}
+              />
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                  <span>副本数量</span>
+                  <span className="tabular-nums">{arrayCount} 个</span>
+                </div>
+                <Slider min={1} max={36} value={arrayCount} onChange={setArrayCount} />
+              </div>
+              {arrayMode === 'linear' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                      X 间距 (m)
+                    </div>
+                    <InputNumber
+                      size="small"
+                      step={0.2}
+                      value={arraySpacingX}
+                      onChange={(v) => setArraySpacingX(typeof v === 'number' ? v : 1.8)}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                      Z 间距 (m)
+                    </div>
+                    <InputNumber
+                      size="small"
+                      step={0.2}
+                      value={arraySpacingZ}
+                      onChange={(v) => setArraySpacingZ(typeof v === 'number' ? v : 0)}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                    <span>{arrayMode === 'radial' ? '圆环半径' : '散布范围半径'}</span>
+                    <span className="tabular-nums">{arrayRadius.toFixed(1)} m</span>
+                  </div>
+                  <Slider min={0.8} max={12} step={0.2} value={arrayRadius} onChange={setArrayRadius} />
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>
+                提示：让两个基础几何体在空间中产生重叠后执行布尔运算，可直接在浏览器中完成挖孔、切槽或融合建模。
+              </div>
+              <Segmented
+                size="small"
+                block
+                value={csgOp}
+                onChange={(v) => setCsgOp(v as CSGOperation)}
+                options={[
+                  { label: '差集挖孔 (A - B)', value: 'subtract' },
+                  { label: '并集融合 (A ∪ B)', value: 'union' },
+                  { label: '交集提取 (A ∩ B)', value: 'intersect' },
+                ]}
+              />
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                  主体对象 A
+                </div>
+                <Select
+                  size="small"
+                  style={{ width: '100%' }}
+                  value={csgTargetA || undefined}
+                  onChange={setCsgTargetA}
+                  placeholder="选择主体对象 A"
+                  options={meshObjectList.map((m) => ({ value: m.id, label: m.name }))}
+                />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--studio-text-secondary)', marginBottom: 4 }}>
+                  运算/切割对象 B
+                </div>
+                <Select
+                  size="small"
+                  style={{ width: '100%' }}
+                  value={csgTargetB || undefined}
+                  onChange={setCsgTargetB}
+                  placeholder="选择切割对象 B"
+                  options={meshObjectList.map((m) => ({ value: m.id, label: m.name }))}
+                />
+              </div>
+              <Checkbox checked={csgHideSources} onChange={(e) => setCsgHideSources(e.target.checked)}>
+                运算完成后自动隐藏原始对象 A 与 B
+              </Checkbox>
+            </>
+          )}
+        </div>
+      </Modal>
+
+      {/* 场景资产性能体检与轻量化优化弹窗 */}
+      <Modal
+        title="3D 场景资产性能体检与轻量化优化"
+        open={diagnosticsModalOpen}
+        onCancel={() => setDiagnosticsModalOpen(false)}
+        width={540}
+        footer={[
+          <Button key="close" onClick={() => setDiagnosticsModalOpen(false)}>
+            关闭
+          </Button>,
+          <Button key="opt" type="primary" onClick={handleRunOptimize}>
+            执行一键轻量化优化
+          </Button>,
+        ]}
+      >
+        {diagnosticsReport && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 14px',
+                borderRadius: 6,
+                background: 'var(--studio-bg-surface)',
+                border: '1px solid var(--studio-border-subtle)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--studio-text-secondary)' }}>WebGL 综合性能评级</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }} className="tabular-nums">
+                  {diagnosticsReport.score} 分
+                </div>
+              </div>
+              <Tag
+                color={
+                  diagnosticsReport.grade === 'A'
+                    ? 'green'
+                    : diagnosticsReport.grade === 'B'
+                    ? 'blue'
+                    : diagnosticsReport.grade === 'C'
+                    ? 'orange'
+                    : 'red'
+                }
+                style={{ fontSize: 20, padding: '6px 14px', fontWeight: 700, marginRight: 0 }}
+              >
+                {diagnosticsReport.grade} 级
+              </Tag>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 8,
+                fontSize: 12,
+              }}
+            >
+              <div style={{ padding: 8, borderRadius: 5, background: 'var(--studio-bg-surface)' }}>
+                <div style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>三角面数</div>
+                <div style={{ fontWeight: 600 }} className="tabular-nums">
+                  {diagnosticsReport.totalTriangles.toLocaleString()}
+                </div>
+              </div>
+              <div style={{ padding: 8, borderRadius: 5, background: 'var(--studio-bg-surface)' }}>
+                <div style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>估算 Draw Calls</div>
+                <div style={{ fontWeight: 600 }} className="tabular-nums">
+                  {diagnosticsReport.meshCount}
+                </div>
+              </div>
+              <div style={{ padding: 8, borderRadius: 5, background: 'var(--studio-bg-surface)' }}>
+                <div style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>唯一材质 / 冗余</div>
+                <div style={{ fontWeight: 600 }} className="tabular-nums">
+                  {diagnosticsReport.uniqueMaterialCount} / {diagnosticsReport.duplicateMaterialCount}
+                </div>
+              </div>
+            </div>
+
+            {diagnosticsReport.issues.length === 0 ? (
+              <div style={{ fontSize: 12, color: '#4ade80', padding: '6px 2px' }}>
+                ✓ 场景资产结构非常健康，未发现高面数、材质冗余或法线缺失问题。
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 170, overflowY: 'auto' }}>
+                {diagnosticsReport.issues.map((iss) => (
+                  <div
+                    key={iss.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 5,
+                      background: 'var(--studio-bg-surface)',
+                      borderLeft: `3px solid ${
+                        iss.severity === 'error'
+                          ? '#ef4444'
+                          : iss.severity === 'warning'
+                          ? '#f59e0b'
+                          : '#3b82f6'
+                      }`,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 600 }}>{iss.title}</div>
+                    <div style={{ fontSize: 11, color: 'var(--studio-text-muted)', marginTop: 2 }}>
+                      {iss.detail}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                paddingTop: 8,
+                borderTop: '1px solid var(--studio-border-subtle)',
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 600 }}>一键优化项：</div>
+              <Checkbox checked={optNormals} onChange={(e) => setOptNormals(e.target.checked)}>
+                自动重算全部网格法线与包围盒（修复光照发黑）
+              </Checkbox>
+              <Checkbox checked={optMergeMats} onChange={(e) => setOptMergeMats(e.target.checked)}>
+                合并相同参数的重复材质实例（降低着色器显存切换）
+              </Checkbox>
+              <Checkbox checked={optGround} onChange={(e) => setOptGround(e.target.checked)}>
+                将所有离地悬空模型自动贴地对齐至 Y = 0
+              </Checkbox>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* 添加 3D 热点标注弹窗 */}
       <Modal

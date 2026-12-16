@@ -13,6 +13,7 @@ import {
 import type { BottomPanelProps, BottomPanelType } from './types';
 import type { BuiltinAssetKind } from '@/services/primitiveFactory';
 import type { SceneLightKind } from '@/services/interactionEngine';
+import type { KeyframeEasing, ObjectKeyframeTrack } from '@/services/keyframeEngine';
 import type { AnimationItem } from '@/components/ProjectEditor/rightPanels/types/AnimationPanel.types';
 import AssetsPanel from './AssetsPanel';
 import AnimationTimeline from './AnimationTimeline';
@@ -42,6 +43,18 @@ export interface StudioBottomPanelProps extends BottomPanelProps {
   onSpeedChange?: (speed: number) => void;
   onCreateTurntableAnimation?: () => void;
   onClearLogs?: () => void;
+  // 多关键帧时间轴
+  keyframeTracks?: ObjectKeyframeTrack[];
+  keyframeTime?: number;
+  keyframeDuration?: number;
+  keyframePlaying?: boolean;
+  onKeyframeTimeChange?: (t: number) => void;
+  onKeyframeDurationChange?: (dur: number) => void;
+  onKeyframePlayToggle?: () => void;
+  onKeyframeStop?: () => void;
+  onAddKeyframe?: () => void;
+  onDeleteKeyframe?: (objectId: string, keyframeId: string) => void;
+  onKeyframeEasingChange?: (objectId: string, easing: KeyframeEasing) => void;
 }
 
 const BottomPanel: React.FC<StudioBottomPanelProps> = ({
@@ -71,6 +84,17 @@ const BottomPanel: React.FC<StudioBottomPanelProps> = ({
   onSpeedChange,
   onCreateTurntableAnimation,
   onClearLogs,
+  keyframeTracks,
+  keyframeTime,
+  keyframeDuration,
+  keyframePlaying,
+  onKeyframeTimeChange,
+  onKeyframeDurationChange,
+  onKeyframePlayToggle,
+  onKeyframeStop,
+  onAddKeyframe,
+  onDeleteKeyframe,
+  onKeyframeEasingChange,
 }) => {
   const isCollapsed = externalCollapsed ?? height <= 38;
   const [activeType, setActiveType] = useState<BottomPanelType>(defaultActiveType);
@@ -160,6 +184,17 @@ const BottomPanel: React.FC<StudioBottomPanelProps> = ({
               onProgressChange={onProgressChange}
               onSpeedChange={onSpeedChange}
               onCreateTurntableAnimation={onCreateTurntableAnimation}
+              keyframeTracks={keyframeTracks}
+              keyframeTime={keyframeTime}
+              keyframeDuration={keyframeDuration}
+              keyframePlaying={keyframePlaying}
+              onKeyframeTimeChange={onKeyframeTimeChange}
+              onKeyframeDurationChange={onKeyframeDurationChange}
+              onKeyframePlayToggle={onKeyframePlayToggle}
+              onKeyframeStop={onKeyframeStop}
+              onAddKeyframe={onAddKeyframe}
+              onDeleteKeyframe={onDeleteKeyframe}
+              onKeyframeEasingChange={onKeyframeEasingChange}
             />
           )}
           {activeType === 'console' && (

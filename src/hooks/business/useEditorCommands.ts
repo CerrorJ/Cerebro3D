@@ -22,6 +22,9 @@ export interface EditorCommand {
   actionType: HistoryActionType;
   targetType: HistoryTargetType;
   targetName: string;
+  /** 可选防抖合并键：450ms 内连续同键操作自动合并为单条 Undo */
+  mergeKey?: string;
+  timestamp?: number;
   undo: () => void;
   redo: () => void;
 }
@@ -51,8 +54,27 @@ export const useEditorCommands = (): UseEditorCommandsResult => {
 
   const pushCommand = useCallback(
     (cmd: Omit<EditorCommand, 'id'>): string => {
-      const id = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const fullCmd: EditorCommand = { ...cmd, id };
+      const now = Date.now();
+      const topCmd = pointerRef.current >= 0 ? commandsRef.current[pointerRef.current] : null;
+
+      // 连续同对象滑动/拖拽数值时自动合并到同一条撤销记录（保留首次 undo 与最新 redo）
+      if (
+        cmd.mergeKey &&
+        topCmd &&
+        topCmd.mergeKey === cmd.mergeKey &&
+        topCmd.timestamp &&
+        now - topCmd.timestamp < 450 &&
+        pointerRef.current === commandsRef.current.length - 1
+      ) {
+        topCmd.redo = cmd.redo;
+        topCmd.description = cmd.description;
+        topCmd.timestamp = now;
+        bump();
+        return topCmd.id;
+      }
+
+      const id = `cmd_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      const fullCmd: EditorCommand = { ...cmd, id, timestamp: now };
 
       // 截断当前指针之后的未来分支
       commandsRef.current = commandsRef.current.slice(0, pointerRef.current + 1);

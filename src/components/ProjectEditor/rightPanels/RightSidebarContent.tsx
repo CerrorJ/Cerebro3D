@@ -139,6 +139,7 @@ const RightSidebarContent: React.FC<RightSidebarContentProps> = ({ currentTab, p
               onAppearanceChange={handlers.onMaterialAppearanceChange}
               onTextureChange={handlers.onMaterialTextureChange}
               onRenderChange={handlers.onMaterialRenderChange}
+              onApplyProceduralTexture={handlers.onApplyProceduralTexture}
               onCustomDataChange={handlers.onMaterialCustomDataChange}
               onMaterialSelect={handlers.onMaterialSelect}
               onMaterialApply={handlers.onMaterialApply}
@@ -161,6 +162,11 @@ const RightSidebarContent: React.FC<RightSidebarContentProps> = ({ currentTab, p
             sceneLightKind={panelsProps.sceneLightKind}
             sceneLightParams={panelsProps.sceneLightParams}
             onSceneLightParamsChange={handlers.onSceneLightParamsChange}
+            variants={panelsProps.variants}
+            activeVariantId={panelsProps.activeVariantId}
+            onCaptureVariant={handlers.onCaptureVariant}
+            onApplyVariant={handlers.onApplyVariant}
+            onDeleteVariant={handlers.onDeleteVariant}
           />
         ) : (
           <EmptyObjectHint

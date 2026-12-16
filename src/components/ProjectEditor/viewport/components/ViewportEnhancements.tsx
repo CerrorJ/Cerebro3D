@@ -11,6 +11,10 @@ import { Html, Line, ContactShadows, MeshReflectorMaterial } from '@react-three/
 import * as THREE from 'three';
 import type { Scene3DService } from '@/hooks/three/services/Scene3DService';
 import type { ObjectInteractionConfig } from '@/services/interactionEngine';
+import {
+  evaluateKeyframeTracksAtTime,
+  type ObjectKeyframeTrack,
+} from '@/services/keyframeEngine';
 import { findPrimaryMesh } from '@/services/primitiveFactory';
 import {
   exportTransparentPNG,
@@ -521,6 +525,41 @@ export const InteractivePreviewController: React.FC<{
         }
       }
     });
+  });
+
+  return null;
+};
+
+/* ---------------- 5. 多关键帧时间轴运行时驱动器 ---------------- */
+export const KeyframeRuntimeController: React.FC<{
+  tracks: ObjectKeyframeTrack[];
+  time: number;
+  duration: number;
+  playing: boolean;
+  scene3DService?: Scene3DService;
+  onTimeTick?: (nextTime: number) => void;
+}> = ({ tracks, time, duration, playing, scene3DService, onTimeTick }) => {
+  const timeRef = useRef(time);
+  const lastUiSyncRef = useRef(0);
+
+  useEffect(() => {
+    timeRef.current = time;
+    if (!playing && tracks.length > 0) {
+      evaluateKeyframeTracksAtTime(tracks, time, scene3DService);
+    }
+  }, [time, playing, tracks, scene3DService]);
+
+  useFrame((_, delta) => {
+    if (!playing || tracks.length === 0 || !scene3DService) return;
+    const safeDur = Math.max(0.5, duration);
+    timeRef.current = (timeRef.current + delta) % safeDur;
+    evaluateKeyframeTracksAtTime(tracks, timeRef.current, scene3DService);
+
+    const now = performance.now();
+    if (onTimeTick && now - lastUiSyncRef.current > 45) {
+      lastUiSyncRef.current = now;
+      onTimeTick(parseFloat(timeRef.current.toFixed(2)));
+    }
   });
 
   return null;

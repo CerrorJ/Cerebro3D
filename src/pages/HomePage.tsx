@@ -31,8 +31,8 @@ import {
   AppstoreAddOutlined,
   UnorderedListOutlined,
   RightOutlined,
-  CodeSandboxOutlined,
 } from '@ant-design/icons';
+import { BrandLogo } from '@/components/common/BrandLogo';
 import {
   loadProjects,
   createProject,
@@ -317,10 +317,12 @@ const HomePage: React.FC = () => {
       <aside className="studio-home__sidebar">
         <div className="studio-home__brand">
           <div className="studio-home__logo-mark">
-            <CodeSandboxOutlined />
+            <BrandLogo size={26} title="" />
           </div>
           <div className="studio-home__brand-text">
-            <span className="brand-name">Cerebro3D</span>
+            <span className="brand-name">
+              Cerebro<span className="brand-name__accent">3D</span>
+            </span>
             <span className="brand-tag">STUDIO</span>
           </div>
         </div>

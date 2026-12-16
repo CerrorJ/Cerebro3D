@@ -71,8 +71,26 @@ const PostProcessingEffects: React.FC<PostProcessingEffectsProps> = ({
     loadLUTTexture();
   }, [config.lut.enabled, config.lut.lutType]);
 
-  // 创建EffectComposer和各种Pass
+  const hasActiveEffects = useMemo(() => {
+    return Boolean(
+      config.antialiasing.enabled ||
+        (config.outline.enabled && selectedObjects.length > 0) ||
+        config.bloom.enabled ||
+        (config.lut.enabled && config.lut.lutType && lutTextures.has(config.lut.lutType as LUTType)) ||
+        config.motionBlur.enabled ||
+        config.zoom.enabled ||
+        config.pixel.enabled ||
+        config.halftone.enabled
+    );
+  }, [config, selectedObjects.length, lutTextures]);
+
+  // 仅当存在真实启用的后期通道时才创建 EffectComposer，避免无特效时接管原生渲染管线
   const composer = useMemo(() => {
+    if (!hasActiveEffects) {
+      composerRef.current = null;
+      return null;
+    }
+
     const effectComposer = new EffectComposer(gl);
     
     // 基础渲染通道 - 总是需要
@@ -243,23 +261,33 @@ const PostProcessingEffects: React.FC<PostProcessingEffectsProps> = ({
     composerRef.current = effectComposer;
     return effectComposer;
   }, [
+    hasActiveEffects,
     gl, scene, camera, size.width, size.height, 
     config, selectedObjects, lutTextures
   ]);
 
-  // 更新尺寸
+  // 更新尺寸，并在重建或卸载时释放旧的 WebGLRenderTarget 防止显存泄漏
   useEffect(() => {
     if (composer) {
       composer.setSize(size.width, size.height);
     }
+    return () => {
+      if (composer) {
+        try {
+          composer.dispose();
+        } catch {
+          // ignore
+        }
+      }
+    };
   }, [size.width, size.height, composer]);
 
-  // 在每帧渲染时使用composer
+  // 仅在启用后期特效时接管渲染(priority=1)；未启用时 priority=0 交由 R3F 自动单次原生渲染
   useFrame(() => {
     if (composer) {
       composer.render();
     }
-  }, 1); // 优先级为1，在默认渲染之后执行
+  }, hasActiveEffects ? 1 : 0);
 
   return null;
 };

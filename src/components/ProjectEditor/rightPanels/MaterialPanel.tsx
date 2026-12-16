@@ -8,10 +8,12 @@
 import React, { useCallback } from 'react';
 import {
   Input as AntInput,
+  InputNumber,
   Select as AntSelect,
   Typography,
   Button as AntButton,
   Collapse,
+  Upload,
 } from 'antd';
 import {
   BgColorsOutlined,
@@ -19,8 +21,10 @@ import {
   PictureOutlined,
   SettingOutlined,
   PlusOutlined,
+  DeleteOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
+import { PROCEDURAL_TEXTURE_PRESETS } from '@/services/proceduralTextures';
 import type {
   MaterialPanelProps,
   MaterialInfo,
@@ -57,6 +61,7 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
   onAppearanceChange,
   onTextureChange,
   onRenderChange,
+  onApplyProceduralTexture,
 }) => {
   const record = useRecord('材质');
 
@@ -96,7 +101,7 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
     [onRenderChange]
   );
 
-  // 渲染贴图控制项
+  // 渲染贴图控制项（真实支持本地图片上传、预览与一键清除）
   const renderTextureControl = (
     textureType: keyof MaterialTextures,
     label: string
@@ -109,21 +114,61 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
       <div className="texture-item">
         <div className="texture-header">
           <Text className="texture-label">{label}</Text>
-          <div className="texture-controls">
+          <div className="texture-controls" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {texture.url && (
+              <img
+                src={texture.url}
+                alt={label}
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 3,
+                  objectFit: 'cover',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                }}
+              />
+            )}
             <RCheckbox
               record={record}
               field={`${textureType}.enabled`}
               checked={texture.enabled}
-              onChange={e =>
+              onChange={(e) =>
                 handleTextureChange(textureType, 'enabled', e.target.checked)
               }
             />
-            <AntButton
-              type="text"
-              size="small"
-              icon={<PlusOutlined />}
-              className="texture-add-btn"
-            />
+            <Upload
+              accept="image/*"
+              showUploadList={false}
+              beforeUpload={(file) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                  const dataUrl = String(ev.target?.result || '');
+                  if (dataUrl) {
+                    onTextureChange?.(textureType, { enabled: true, url: dataUrl });
+                  }
+                };
+                reader.readAsDataURL(file);
+                return false;
+              }}
+            >
+              <AntButton
+                type="text"
+                size="small"
+                icon={<PlusOutlined />}
+                className="texture-add-btn"
+                title={`上传${label}`}
+              />
+            </Upload>
+            {texture.url && (
+              <AntButton
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                title="移除贴图"
+                onClick={() => onTextureChange?.(textureType, { enabled: false, url: undefined })}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -578,34 +623,133 @@ const MaterialPanel: React.FC<MaterialPanelProps> = ({
                 </div>
               ),
             },
-            // 贴图设置
+            // 贴图设置（已修正 8 个 PBR 通道标签 + 支持程序化纹理与 UV 平铺）
             {
               key: 'textures',
               label: (
                 <div className="panel-header">
                   <PictureOutlined className="panel-icon" />
-                  <span>贴图</span>
+                  <span>贴图与程序化纹理</span>
                 </div>
               ),
               children: (
                 <div className="textures-section">
-                  {renderTextureControl('diffuse', '贴图')}
-                  {renderTextureControl('emissive', '自发光贴图')}
-                  {renderTextureControl('ao', '透明贴图')}
-                  {renderTextureControl('displacement', '凹凸贴图')}
-                  {renderTextureControl('normal', '法线贴图')}
-                  {renderTextureControl('roughness', '置换贴图')}
-                  {renderTextureControl('metalness', '粗糙贴图')}
-                  {renderTextureControl('environment', '金属贴图')}
-                  <div className="texture-item">
-                    <Text className="texture-label">环境贴图</Text>
+                  {/* 一键程序化离线 PBR 纹理 */}
+                  <div style={{ marginBottom: 10 }}>
+                    <Text className="texture-label" style={{ display: 'block', marginBottom: 6 }}>
+                      离线程序化 PBR 纹理（含凹凸贴图）
+                    </Text>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: 6,
+                      }}
+                    >
+                      {PROCEDURAL_TEXTURE_PRESETS.map((pt) => (
+                        <button
+                          key={pt.id}
+                          type="button"
+                          title={pt.description}
+                          onClick={() => onApplyProceduralTexture?.(pt.id)}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '6px 4px',
+                            borderRadius: 5,
+                            background: 'var(--studio-bg-surface)',
+                            border: '1px solid var(--studio-border-subtle)',
+                            color: 'var(--studio-text-secondary)',
+                            fontSize: 11,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 26,
+                              height: 18,
+                              borderRadius: 3,
+                              background: pt.previewCss,
+                              border: '1px solid rgba(255,255,255,0.18)',
+                            }}
+                          />
+                          <span>{pt.name}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="texture-item">
-                    <Text className="texture-label">光照贴图</Text>
+
+                  {/* UV 平铺与旋转控制 */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gap: 6,
+                      marginBottom: 10,
+                      paddingBottom: 10,
+                      borderBottom: '1px solid var(--studio-border-subtle)',
+                    }}
+                  >
+                    <div>
+                      <Text style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>UV 平铺 X</Text>
+                      <InputNumber
+                        size="small"
+                        min={0.2}
+                        max={20}
+                        step={0.5}
+                        value={materialState.textures.diffuse.repeat?.x ?? 1}
+                        style={{ width: '100%', marginTop: 2 }}
+                        onChange={(v) =>
+                          handleTextureChange('diffuse', 'repeat', {
+                            x: typeof v === 'number' ? v : 1,
+                            y: materialState.textures.diffuse.repeat?.y ?? 1,
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <Text style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>UV 平铺 Y</Text>
+                      <InputNumber
+                        size="small"
+                        min={0.2}
+                        max={20}
+                        step={0.5}
+                        value={materialState.textures.diffuse.repeat?.y ?? 1}
+                        style={{ width: '100%', marginTop: 2 }}
+                        onChange={(v) =>
+                          handleTextureChange('diffuse', 'repeat', {
+                            x: materialState.textures.diffuse.repeat?.x ?? 1,
+                            y: typeof v === 'number' ? v : 1,
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <Text style={{ fontSize: 10, color: 'var(--studio-text-muted)' }}>UV 旋转 (°)</Text>
+                      <InputNumber
+                        size="small"
+                        min={-180}
+                        max={180}
+                        step={15}
+                        value={materialState.textures.diffuse.rotation ?? 0}
+                        style={{ width: '100%', marginTop: 2 }}
+                        onChange={(v) =>
+                          handleTextureChange('diffuse', 'rotation', typeof v === 'number' ? v : 0)
+                        }
+                      />
+                    </div>
                   </div>
-                  <div className="texture-item">
-                    <Text className="texture-label">环境遮挡贴图</Text>
-                  </div>
+
+                  {renderTextureControl('diffuse', '基础色贴图 (Albedo)')}
+                  {renderTextureControl('normal', '法线贴图 (Normal)')}
+                  {renderTextureControl('roughness', '粗糙度贴图 (Roughness)')}
+                  {renderTextureControl('metalness', '金属度贴图 (Metalness)')}
+                  {renderTextureControl('emissive', '自发光贴图 (Emissive)')}
+                  {renderTextureControl('ao', '环境遮挡贴图 (AO)')}
+                  {renderTextureControl('displacement', '置换贴图 (Displacement)')}
+                  {renderTextureControl('environment', '环境贴图 (EnvMap)')}
                 </div>
               ),
             },

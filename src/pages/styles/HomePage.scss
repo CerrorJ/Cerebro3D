@@ -33,14 +33,10 @@
 .studio-home__logo-mark {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
-  background: var(--studio-bg-elevated);
-  border: 1px solid var(--studio-border);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--studio-text);
-  font-size: 16px;
+  flex-shrink: 0;
 }
 
 .studio-home__brand-text {
@@ -53,6 +49,11 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--studio-text);
+  }
+
+  .brand-name__accent {
+    font-weight: 400;
+    color: var(--studio-accent-hover);
   }
 
   .brand-tag {

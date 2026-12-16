@@ -35,6 +35,7 @@ export interface SerializedObject {
   isGroup?: boolean;
   children?: SerializedObject[];
   visible: boolean;
+  locked?: boolean;
   castShadow: boolean;
   receiveShadow: boolean;
   renderOrder: number;
@@ -58,6 +59,8 @@ export interface SerializedSceneSnapshot {
   hotspots?: import('./proExporter').HotspotAnnotation[];
   bookmarks?: import('./proExporter').CameraBookmark[];
   interactions?: Record<string, import('./interactionEngine').ObjectInteractionConfig>;
+  keyframes?: any[];
+  variants?: any[];
 }
 
 export interface StudioProject {

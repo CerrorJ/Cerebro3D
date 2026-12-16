@@ -20,6 +20,7 @@ import type {
 } from './components/ViewportEnhancements';
 import type { CameraBookmark, HotspotAnnotation } from '@/services/proExporter';
 import type { ObjectInteractionConfig } from '@/services/interactionEngine';
+import type { ObjectKeyframeTrack } from '@/services/keyframeEngine';
 import { useRenderStats } from '@/hooks/three/useRenderStats';
 import { loadPreferences } from '@/services/projectStorage';
 import './styles/Canvas3D.scss';
@@ -63,6 +64,11 @@ export interface ProCanvas3DProps extends Canvas3DProps {
   activeInteractionIds?: Record<string, boolean>;
   onPreviewClick?: (objectId: string) => void;
   onPreviewHover?: (objectId: string, hovered: boolean) => void;
+  keyframeTracks?: ObjectKeyframeTrack[];
+  keyframeTime?: number;
+  keyframeDuration?: number;
+  keyframePlaying?: boolean;
+  onKeyframeTimeTick?: (nextTime: number) => void;
 }
 
 const Canvas3D: React.FC<ProCanvas3DProps> = ({
@@ -106,6 +112,11 @@ const Canvas3D: React.FC<ProCanvas3DProps> = ({
   activeInteractionIds = {},
   onPreviewClick,
   onPreviewHover,
+  keyframeTracks = [],
+  keyframeTime = 0,
+  keyframeDuration = 6,
+  keyframePlaying = false,
+  onKeyframeTimeTick,
 }) => {
   const prefs = loadPreferences();
 
@@ -398,6 +409,11 @@ const Canvas3D: React.FC<ProCanvas3DProps> = ({
         activeInteractionIds={activeInteractionIds}
         onPreviewClick={onPreviewClick}
         onPreviewHover={onPreviewHover}
+        keyframeTracks={keyframeTracks}
+        keyframeTime={keyframeTime}
+        keyframeDuration={keyframeDuration}
+        keyframePlaying={keyframePlaying}
+        onKeyframeTimeTick={onKeyframeTimeTick}
       />
 
       {!cleanMode && !previewMode && (

@@ -175,6 +175,8 @@ export interface MaterialPanelProps {
   onTextureChange?: (textureType: keyof MaterialTextures, changes: Partial<TextureConfig>) => void;
   // 渲染设置变更回调
   onRenderChange?: (changes: Partial<MaterialRender>) => void;
+  // 应用离线程序化 PBR 纹理回调
+  onApplyProceduralTexture?: (presetId: import('@/services/proceduralTextures').ProceduralTextureId) => void;
   // 自定义数据变更回调
   onCustomDataChange?: (customData: Record<string, any>) => void;
   // 材质选择回调

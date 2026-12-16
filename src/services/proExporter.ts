@@ -7,8 +7,10 @@
  */
 
 import * as THREE from 'three';
-import { GLTFExporter } from 'three-stdlib';
+import { GLTFExporter, USDZExporter } from 'three-stdlib';
 import type { Scene3DService } from '@/hooks/three/services/Scene3DService';
+import type { ObjectInteractionConfig } from './interactionEngine';
+import type { SceneVariant } from './variantManager';
 
 export interface HotspotAnnotation {
   id: string;
@@ -220,6 +222,10 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 /**
  * 导出单文件自包含 3D 展示网页（.html），双击即可在任意现代浏览器打开交互预览
+ * 升级：
+ * - 自动过滤编辑器灯光灯泡并还原真实场景光源
+ * - 完整打包无代码点击/悬停交互态（interactions）与产品 SKU 变体切换（variants）
+ * - 使用 jsDelivr 稳定 CDN 与加载进度提示
  */
 export async function exportStandaloneHTMLViewer(params: {
   scene3DService: Scene3DService;
@@ -227,15 +233,52 @@ export async function exportStandaloneHTMLViewer(params: {
   backgroundColor: string;
   hotspots: HotspotAnnotation[];
   bookmarks: CameraBookmark[];
+  interactions?: Record<string, ObjectInteractionConfig>;
+  variants?: SceneVariant[];
 }): Promise<{ success: boolean; message: string }> {
-  const { scene3DService, projectTitle, backgroundColor, hotspots, bookmarks } = params;
+  const {
+    scene3DService,
+    projectTitle,
+    backgroundColor,
+    hotspots,
+    bookmarks,
+    interactions = {},
+    variants = [],
+  } = params;
   const objects = scene3DService.getAllObjects();
   if (objects.size === 0) {
     return { success: false, message: '场景中没有可导出的 3D 对象' };
   }
 
   const exportGroup = new THREE.Group();
-  objects.forEach((obj) => exportGroup.add(obj.clone(true)));
+  const customLights: {
+    kind: string;
+    color: string;
+    intensity: number;
+    distance: number;
+    position: [number, number, number];
+  }[] = [];
+
+  objects.forEach((obj, id) => {
+    if (obj.userData?.isSceneLight) {
+      const lp = obj.userData.lightParams || {};
+      customLights.push({
+        kind: obj.userData.lightKind || 'point',
+        color: lp.color || '#ffffff',
+        intensity: lp.intensity ?? 12,
+        distance: lp.distance ?? 24,
+        position: [obj.position.x, obj.position.y, obj.position.z],
+      });
+      return;
+    }
+    const cloned = obj.clone(true);
+    cloned.name = id; // 保留 objectId 以便交互与 SKU 变体精确匹配
+    exportGroup.add(cloned);
+  });
+
+  if (exportGroup.children.length === 0) {
+    return { success: false, message: '场景中没有可导出的 3D 网格对象' };
+  }
 
   const exporter = new GLTFExporter();
   const glbBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -254,6 +297,9 @@ export async function exportStandaloneHTMLViewer(params: {
   const safeTitle = (projectTitle || 'Cerebro3D Showcase').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const hotspotsJSON = JSON.stringify(hotspots || []).replace(/</g, '\\u003c');
   const bookmarksJSON = JSON.stringify(bookmarks || []).replace(/</g, '\\u003c');
+  const lightsJSON = JSON.stringify(customLights).replace(/</g, '\\u003c');
+  const interactionsJSON = JSON.stringify(interactions).replace(/</g, '\\u003c');
+  const variantsJSON = JSON.stringify(variants).replace(/</g, '\\u003c');
 
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -265,12 +311,14 @@ export async function exportStandaloneHTMLViewer(params: {
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: ${backgroundColor}; color: #e8eaef; font-family: Inter, -apple-system, sans-serif; }
   #app { width: 100%; height: 100%; position: relative; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: ${backgroundColor}; font-size: 13px; color: #9aa2b1; z-index: 30; }
   .hud-top { position: fixed; top: 16px; left: 16px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: rgba(22,24,28,0.84); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; backdrop-filter: blur(8px); }
   .hud-top h1 { font-size: 13px; font-weight: 600; }
   .hud-top span { font-size: 11px; color: #9aa2b1; }
-  .hud-bottom { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px; background: rgba(22,24,28,0.86); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
-  .hud-btn { padding: 5px 10px; border-radius: 5px; border: none; background: transparent; color: #c8cdd8; font-size: 12px; cursor: pointer; }
+  .hud-bottom { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 5px; background: rgba(22,24,28,0.88); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; max-width: 92vw; }
+  .hud-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 5px; border: none; background: transparent; color: #c8cdd8; font-size: 12px; cursor: pointer; }
   .hud-btn:hover, .hud-btn.active { background: #3b82f6; color: #fff; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.4); display: inline-block; }
   .hotspot-panel { position: fixed; top: 16px; right: 16px; width: 240px; display: flex; flex-direction: column; gap: 6px; }
   .hotspot-card { padding: 10px 12px; background: rgba(22,24,28,0.86); border: 1px solid rgba(255,255,255,0.1); border-radius: 7px; cursor: pointer; }
   .hotspot-card:hover { border-color: #3b82f6; }
@@ -279,8 +327,9 @@ export async function exportStandaloneHTMLViewer(params: {
 </style>
 </head>
 <body>
+<div id="loading">正在加载 3D 交互场景...</div>
 <div id="app"></div>
-<div class="hud-top"><h1>${safeTitle}</h1><span>Cerebro3D Standalone Viewer</span></div>
+<div class="hud-top"><h1>${safeTitle}</h1><span>Cerebro3D Interactive Viewer</span></div>
 <div class="hud-bottom" id="controls">
   <button class="hud-btn active" id="btn-rotate">自动旋转</button>
   <button class="hud-btn" id="btn-reset">重置视角</button>
@@ -289,8 +338,8 @@ export async function exportStandaloneHTMLViewer(params: {
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.158.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.158.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/"
   }
 }
 </script>
@@ -301,6 +350,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const container = document.getElementById('app');
+const loadingEl = document.getElementById('loading');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -327,14 +377,89 @@ dir.position.set(6, 10, 7);
 dir.castShadow = true;
 scene.add(dir);
 
+const customLights = ${lightsJSON};
+customLights.forEach((l) => {
+  const light = l.kind === 'directional'
+    ? new THREE.DirectionalLight(l.color, l.intensity)
+    : l.kind === 'spot'
+    ? new THREE.SpotLight(l.color, l.intensity, l.distance)
+    : new THREE.PointLight(l.color, l.intensity, l.distance);
+  light.position.set(l.position[0], l.position[1], l.position[2]);
+  scene.add(light);
+});
+
+const interactions = ${interactionsJSON};
+const variants = ${variantsJSON};
+const namedObjects = new Map();
+const baseStates = new Map();
+const activeStates = {};
+
 const binaryStr = atob('${base64Glb}');
 const bytes = new Uint8Array(binaryStr.length);
 for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
 
 const loader = new GLTFLoader();
 loader.parse(bytes.buffer, '', (gltf) => {
+  gltf.scene.children.forEach((child) => {
+    if (child.name) {
+      namedObjects.set(child.name, child);
+      let primaryColor = null;
+      child.traverse((m) => { if (!primaryColor && m.isMesh && m.material?.color) primaryColor = m.material.color.clone(); });
+      baseStates.set(child.name, {
+        pos: child.position.clone(),
+        rot: child.rotation.clone(),
+        scale: child.scale.clone(),
+        visible: child.visible,
+        color: primaryColor,
+        progress: 0,
+      });
+    }
+  });
   gltf.scene.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
   scene.add(gltf.scene);
+  loadingEl.style.display = 'none';
+}, () => {
+  loadingEl.textContent = '3D 模型解析失败';
+});
+
+// 点击与悬停无代码交互支持
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+function findInteractiveRoot(obj) {
+  let curr = obj;
+  while (curr) {
+    if (curr.name && interactions[curr.name]?.enabled) return curr.name;
+    curr = curr.parent;
+  }
+  return null;
+}
+
+renderer.domElement.addEventListener('click', (e) => {
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(scene.children, true);
+  for (const h of hits) {
+    const id = findInteractiveRoot(h.object);
+    if (id && interactions[id].trigger === 'click') {
+      activeStates[id] = !activeStates[id];
+      break;
+    }
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(scene.children, true);
+  const hitId = hits.length > 0 ? findInteractiveRoot(hits[0].object) : null;
+  Object.keys(interactions).forEach((id) => {
+    if (interactions[id]?.enabled && interactions[id].trigger === 'hover') {
+      activeStates[id] = id === hitId;
+    }
+  });
+  renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
 });
 
 const btnRotate = document.getElementById('btn-rotate');
@@ -348,8 +473,35 @@ document.getElementById('btn-reset').onclick = () => {
   controls.update();
 };
 
-const bookmarks = ${bookmarksJSON};
 const controlsEl = document.getElementById('controls');
+
+// SKU 产品变体按钮
+variants.forEach((v) => {
+  const b = document.createElement('button');
+  b.className = 'hud-btn';
+  const dot = document.createElement('span');
+  dot.className = 'swatch';
+  dot.style.background = v.swatchColor || '#3b82f6';
+  b.appendChild(dot);
+  b.appendChild(document.createTextNode(v.name));
+  b.onclick = () => {
+    (v.overrides || []).forEach((ov) => {
+      const target = namedObjects.get(ov.objectId);
+      if (!target) return;
+      target.traverse((c) => {
+        if (c.isMesh && c.material) {
+          if (c.material.color) c.material.color.set(ov.color);
+          if ('metalness' in c.material) c.material.metalness = ov.metalness;
+          if ('roughness' in c.material) c.material.roughness = ov.roughness;
+          c.material.needsUpdate = true;
+        }
+      });
+    });
+  };
+  controlsEl.appendChild(b);
+});
+
+const bookmarks = ${bookmarksJSON};
 bookmarks.forEach((bm) => {
   const b = document.createElement('button');
   b.className = 'hud-btn';
@@ -391,8 +543,34 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const clock = new THREE.Clock();
+const tmpCol = new THREE.Color();
+const dstCol = new THREE.Color();
 (function animate() {
   requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  Object.entries(interactions).forEach(([id, cfg]) => {
+    if (!cfg?.enabled) return;
+    const obj = namedObjects.get(id);
+    const snap = baseStates.get(id);
+    if (!obj || !snap) return;
+    const dst = activeStates[id] ? 1 : 0;
+    const step = Math.min(1, dt / Math.max(0.08, cfg.duration || 0.45));
+    snap.progress = snap.progress < dst ? Math.min(dst, snap.progress + step) : Math.max(dst, snap.progress - step);
+    const k = 1 - Math.pow(1 - snap.progress, 3);
+    obj.position.set(snap.pos.x + cfg.positionOffset.x * k, snap.pos.y + cfg.positionOffset.y * k, snap.pos.z + cfg.positionOffset.z * k);
+    obj.rotation.set(snap.rot.x + THREE.MathUtils.degToRad(cfg.rotationOffsetDeg.x) * k, snap.rot.y + THREE.MathUtils.degToRad(cfg.rotationOffsetDeg.y) * k, snap.rot.z + THREE.MathUtils.degToRad(cfg.rotationOffsetDeg.z) * k);
+    obj.scale.set(snap.scale.x * (1 + (cfg.scaleMultiplier.x - 1) * k), snap.scale.y * (1 + (cfg.scaleMultiplier.y - 1) * k), snap.scale.z * (1 + (cfg.scaleMultiplier.z - 1) * k));
+    if (cfg.changeColor && snap.color) {
+      obj.traverse((c) => {
+        if (c.isMesh && c.material?.color) {
+          dstCol.set(cfg.targetColor || '#3b82f6');
+          tmpCol.copy(snap.color).lerp(dstCol, k);
+          c.material.color.copy(tmpCol);
+        }
+      });
+    }
+  });
   controls.update();
   renderer.render(scene, camera);
 })();
@@ -402,7 +580,43 @@ window.addEventListener('resize', () => {
 
   const filename = `${sanitize(projectTitle)}_viewer.html`;
   downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), filename);
-  return { success: true, message: `已导出独立展示网页 ${filename}` };
+  return { success: true, message: `已导出独立交互展示网页 ${filename}` };
+}
+
+/**
+ * 导出 Apple iOS Quick Look / AR 实景预览专用的 .usdz 文件
+ */
+export async function exportSceneToUSDZ(
+  scene3DService: Scene3DService,
+  projectTitle: string
+): Promise<{ success: boolean; message: string }> {
+  const objects = scene3DService.getAllObjects();
+  const exportGroup = new THREE.Group();
+
+  objects.forEach((obj) => {
+    if (obj.userData?.isSceneLight) return;
+    exportGroup.add(obj.clone(true));
+  });
+
+  if (exportGroup.children.length === 0) {
+    return { success: false, message: '场景中没有可导出的 3D 网格对象' };
+  }
+
+  try {
+    const exporter = new USDZExporter();
+    const arraybuffer = await exporter.parse(exportGroup);
+    const filename = `${sanitize(projectTitle)}_AR.usdz`;
+    downloadBlob(new Blob([arraybuffer], { type: 'application/octet-stream' }), filename);
+    return {
+      success: true,
+      message: `已导出 AR 实景模型 ${filename}（在 iPhone / iPad 点击即可 AR 摆放预览）`,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: `USDZ 导出失败: ${err instanceof Error ? err.message : '存在不受支持的材质或几何格式'}`,
+    };
+  }
 }
 
 /**

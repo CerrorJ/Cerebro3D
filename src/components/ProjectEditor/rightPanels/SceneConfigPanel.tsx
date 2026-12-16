@@ -54,12 +54,26 @@ const SceneConfigPanel: React.FC<SceneConfigPanelProps> = ({
   }, [onProjectInfoChange]);
 
   /**
-   * 处理场景配置变更
+   * 处理场景配置变更（对 studioStage 安全合并默认值，兼容旧项目快照）
    */
   const handleSceneConfigChange = useCallback((section: string, field: string, value: any) => {
+    const defaultStudioStage = {
+      contactShadows: true,
+      shadowOpacity: 0.52,
+      shadowBlur: 2.2,
+      reflectiveFloor: false,
+      reflectorMirror: 0.48,
+      reflectorRoughness: 0.35,
+      reflectorColor: '#171a21',
+    };
+    const baseSection =
+      section === 'studioStage'
+        ? { ...defaultStudioStage, ...(sceneConfig.studioStage || {}) }
+        : (sceneConfig[section as keyof typeof sceneConfig] as Record<string, any> | undefined) || {};
+
     dispatch(updateSceneConfig({
       [section]: {
-        ...sceneConfig[section as keyof typeof sceneConfig],
+        ...baseSection,
         [field]: value
       }
     }));

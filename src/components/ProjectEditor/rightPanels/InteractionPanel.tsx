@@ -4,12 +4,15 @@
  * - 选中独立场景光源节点时，直接展示光源颜色/强度/距离/角度/阴影实时调节
  */
 
-import React from 'react';
-import { Button, ColorPicker, InputNumber, Segmented, Slider, Switch, Tag } from 'antd';
+import React, { useState } from 'react';
+import { Button, ColorPicker, Input, InputNumber, Segmented, Slider, Switch, Tag } from 'antd';
 import {
   BulbOutlined,
   PlayCircleOutlined,
   ThunderboltOutlined,
+  BgColorsOutlined,
+  PlusOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import {
   DEFAULT_INTERACTION_CONFIG,
@@ -18,6 +21,7 @@ import {
   type SceneLightKind,
   type SceneLightParams,
 } from '@/services/interactionEngine';
+import type { SceneVariant } from '@/services/variantManager';
 
 export interface InteractionPanelProps {
   objectName?: string;
@@ -28,6 +32,12 @@ export interface InteractionPanelProps {
   sceneLightKind?: SceneLightKind | null;
   sceneLightParams?: SceneLightParams | null;
   onSceneLightParamsChange?: (updates: Partial<SceneLightParams>) => void;
+  // 3D 产品配置器 / SKU 变体方案
+  variants?: SceneVariant[];
+  activeVariantId?: string | null;
+  onCaptureVariant?: (name: string) => void;
+  onApplyVariant?: (variant: SceneVariant) => void;
+  onDeleteVariant?: (variantId: string) => void;
 }
 
 const InteractionPanel: React.FC<InteractionPanelProps> = ({
@@ -38,7 +48,13 @@ const InteractionPanel: React.FC<InteractionPanelProps> = ({
   sceneLightKind,
   sceneLightParams,
   onSceneLightParamsChange,
+  variants = [],
+  activeVariantId,
+  onCaptureVariant,
+  onApplyVariant,
+  onDeleteVariant,
 }) => {
+  const [variantNameInput, setVariantNameInput] = useState('');
   const cfg = interactionConfig || DEFAULT_INTERACTION_CONFIG;
 
   const update = (patch: Partial<ObjectInteractionConfig>) => {
@@ -294,6 +310,102 @@ const InteractionPanel: React.FC<InteractionPanelProps> = ({
         >
           进入交互预览模式体验
         </Button>
+      </div>
+
+      {/* 3. 3D 产品配置器 / SKU 变体方案（Variants） */}
+      <div className="interaction-card">
+        <div className="interaction-card__head">
+          <span className="head-title">
+            <BgColorsOutlined /> 产品 SKU 配色变体
+          </span>
+          <Tag style={{ marginRight: 0, fontSize: 10 }}>{variants.length} 套</Tag>
+        </div>
+
+        <div className="interaction-hint">
+          调好当前场景材质/配色后一键保存为变体（如曜石黑、钛金属），支持一键切换并同步导出到独立 HTML 展示页。
+        </div>
+
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Input
+            size="small"
+            placeholder="变体名称，如：曜石黑"
+            value={variantNameInput}
+            onChange={(e) => setVariantNameInput(e.target.value)}
+            onPressEnter={() => {
+              onCaptureVariant?.(variantNameInput.trim() || `方案 ${variants.length + 1}`);
+              setVariantNameInput('');
+            }}
+          />
+          <Button
+            size="small"
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => {
+              onCaptureVariant?.(variantNameInput.trim() || `方案 ${variants.length + 1}`);
+              setVariantNameInput('');
+            }}
+          >
+            捕获
+          </Button>
+        </div>
+
+        {variants.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {variants.map((v) => {
+              const isActive = activeVariantId === v.id;
+              return (
+                <div
+                  key={v.id}
+                  onClick={() => onApplyVariant?.(v)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '5px 8px',
+                    borderRadius: 5,
+                    cursor: 'pointer',
+                    background: isActive ? 'var(--studio-accent-subtle)' : 'var(--studio-bg-elevated)',
+                    border: `1px solid ${isActive ? 'var(--studio-accent)' : 'var(--studio-border-subtle)'}`,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        background: v.swatchColor,
+                        border: '1px solid rgba(255,255,255,0.35)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--studio-text)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {v.name}
+                    </span>
+                  </div>
+                  <Button
+                    type="text"
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteVariant?.(v.id);
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -35,6 +35,7 @@ import {
   AnnotationsAndRuler3D,
   ViewportExportBridge,
   InteractivePreviewController,
+  KeyframeRuntimeController,
   type ShadingMode,
   type MeasurePoint,
   type ViewportExportHandle,
@@ -43,6 +44,7 @@ import { useSceneSelection } from '@/hooks/three';
 import type { ViewportSceneProps } from './types/viewportScene.types';
 import type { HotspotAnnotation } from '@/services/proExporter';
 import type { ObjectInteractionConfig } from '@/services/interactionEngine';
+import type { ObjectKeyframeTrack } from '@/services/keyframeEngine';
 
 export interface ProViewportSceneProps extends ViewportSceneProps {
   shadingMode?: ShadingMode;
@@ -58,6 +60,11 @@ export interface ProViewportSceneProps extends ViewportSceneProps {
   activeInteractionIds?: Record<string, boolean>;
   onPreviewClick?: (objectId: string) => void;
   onPreviewHover?: (objectId: string, hovered: boolean) => void;
+  keyframeTracks?: ObjectKeyframeTrack[];
+  keyframeTime?: number;
+  keyframeDuration?: number;
+  keyframePlaying?: boolean;
+  onKeyframeTimeTick?: (nextTime: number) => void;
 }
 
 const ViewportScene: React.FC<ProViewportSceneProps> = ({
@@ -92,6 +99,11 @@ const ViewportScene: React.FC<ProViewportSceneProps> = ({
   activeInteractionIds = {},
   onPreviewClick,
   onPreviewHover,
+  keyframeTracks = [],
+  keyframeTime = 0,
+  keyframeDuration = 6,
+  keyframePlaying = false,
+  onKeyframeTimeTick,
 }) => {
   const { nodes: sceneNodes, selectedNodeId, sceneConfig } = useAppSelector((state) => state.scene);
   const cameraConfig = useAppSelector((state) => state.camera.config);
@@ -301,6 +313,14 @@ const ViewportScene: React.FC<ProViewportSceneProps> = ({
             scene3DService={scene3DService}
             interactions={interactions}
             activeInteractionIds={activeInteractionIds}
+          />
+          <KeyframeRuntimeController
+            tracks={keyframeTracks}
+            time={keyframeTime}
+            duration={keyframeDuration}
+            playing={keyframePlaying}
+            scene3DService={scene3DService}
+            onTimeTick={onKeyframeTimeTick}
           />
           <ViewportExportBridge exportRef={exportRef} orbitControlsRef={orbitControlsRef} />
 

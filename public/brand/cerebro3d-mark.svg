@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 24 24" width="24" height="24">
+  <title>Cerebro3D</title>
+  <defs>
+    <radialGradient id="c3d-spark" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".35" stop-color="#a5f3fc"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-width=".4">
+    <path d="M-8.66,-5 L0,-10 L0,-5.2 L-4.5,-2.6Z" fill="#d6e6ff" stroke="#d6e6ff"/>
+    <path d="M0,-10 L8.66,-5 L4.5,-2.6 L0,-5.2Z" fill="#8fb9ff" stroke="#8fb9ff"/>
+    <path d="M-8.66,5 L-8.66,-5 L-4.5,-2.6 L-4.5,2.6Z" fill="#4f8ff7" stroke="#4f8ff7"/>
+    <path d="M0,10 L-8.66,5 L-4.5,2.6 L0,5.2Z" fill="#2f5fe0" stroke="#2f5fe0"/>
+    <path d="M8.66,5 L0,10 L0,5.2 L4.5,2.6Z" fill="#1f2a86" stroke="#1f2a86"/>
+  </g>
+  <circle cx="6.6" cy="0" r="3.6" fill="url(#c3d-spark)"/>
+  <circle cx="6.6" cy="0" r="1.05" fill="#ffffff"/>
+</svg>

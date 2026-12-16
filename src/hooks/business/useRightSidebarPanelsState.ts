@@ -62,6 +62,11 @@ import { updateCameraConfig, updateSceneNode } from '@/store/slices/sceneSlice';
 import { updatePostProcessingConfig } from '@/store/slices/postProcessingSlice';
 import { addRecord } from '@/store/slices/historySlice';
 import {
+  applyProceduralTextureToObject,
+  updateObjectTextureUV,
+  type ProceduralTextureId,
+} from '@/services/proceduralTextures';
+import {
   findPrimaryMesh,
   collectMeshes,
   applyMaterialPresetToObject,
@@ -187,6 +192,7 @@ export const useRightSidebarPanelsState = (
       actionType: HistoryActionType;
       targetType: HistoryTargetType;
       targetName: string;
+      mergeKey?: string;
       undo: () => void;
       redo: () => void;
     }) => void;
@@ -672,6 +678,7 @@ export const useRightSidebarPanelsState = (
           actionType: 'transform',
           targetType: 'object',
           targetName: obj.name || '对象',
+          mergeKey: `transform:${obj.uuid}`,
           undo: () => {
             obj.position.set(before.position.x, before.position.y, before.position.z);
             obj.rotation.set(before.rotation.x, before.rotation.y, before.rotation.z);
@@ -933,11 +940,27 @@ export const useRightSidebarPanelsState = (
       };
       const threeProp = propMap[textureType];
 
+      if (changes.repeat || changes.rotation !== undefined) {
+        const nextRepeat = changes.repeat || materialState.textures.diffuse.repeat || { x: 1, y: 1 };
+        const nextRotation =
+          changes.rotation !== undefined
+            ? changes.rotation
+            : materialState.textures.diffuse.rotation ?? 0;
+        updateObjectTextureUV(selectedObject3D, nextRepeat.x, nextRepeat.y, nextRotation);
+      }
+
       if (changes.url && changes.enabled !== false) {
         const loader = new THREE.TextureLoader();
         loader.load(changes.url, (tex) => {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;
+          if (textureType === 'diffuse' || textureType === 'emissive') {
+            tex.colorSpace = THREE.SRGBColorSpace;
+          }
+          const rep = materialState.textures.diffuse.repeat || { x: 1, y: 1 };
+          tex.repeat.set(rep.x, rep.y);
+          tex.center.set(0.5, 0.5);
+          tex.rotation = THREE.MathUtils.degToRad(materialState.textures.diffuse.rotation ?? 0);
           meshes.forEach((mesh) => {
             const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as any;
             if (mat && threeProp in mat) {
@@ -957,7 +980,21 @@ export const useRightSidebarPanelsState = (
       }
       onSceneMutated?.();
     },
-    [selectedObject3D, onSceneMutated]
+    [selectedObject3D, materialState.textures.diffuse, onSceneMutated]
+  );
+
+  const handleApplyProceduralTexture = useCallback(
+    (presetId: ProceduralTextureId) => {
+      if (!selectedObject3D) return;
+      const rep = materialState.textures.diffuse.repeat || { x: 2, y: 2 };
+      const ok = applyProceduralTextureToObject(selectedObject3D, presetId, rep.x || 2, rep.y || 2);
+      if (ok) {
+        refreshSelectedObjectState();
+        record(`应用离线程序化纹理：${presetId}`, 'modify', 'material');
+        onSceneMutated?.();
+      }
+    },
+    [selectedObject3D, materialState.textures.diffuse.repeat, refreshSelectedObjectState, record, onSceneMutated]
   );
 
   const handleMaterialRenderChange = useCallback(
@@ -1333,6 +1370,7 @@ export const useRightSidebarPanelsState = (
     onMaterialSelect: handleMaterialSelect,
     onMaterialApply: handleMaterialApply,
     onApplyMaterialPreset: applyMaterialPreset,
+    onApplyProceduralTexture: handleApplyProceduralTexture,
     onGeometryInfoChange: handleGeometryInfoChange,
     onGeometryAttributesChange: handleGeometryAttributesChange,
     onGeometryMorphSettingsChange: handleGeometryMorphSettingsChange,

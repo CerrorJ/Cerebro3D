@@ -20,7 +20,6 @@ import {
   CameraOutlined,
   EyeOutlined,
   EyeInvisibleOutlined,
-  CodeSandboxOutlined,
   DownOutlined,
   SearchOutlined,
   Html5Outlined,
@@ -30,9 +29,14 @@ import {
   CodeOutlined,
   FontSizeOutlined,
   BulbOutlined,
+  RobotOutlined,
+  AppstoreAddOutlined,
+  DashboardOutlined,
+  MobileOutlined,
 } from '@ant-design/icons';
 import { PRIMITIVE_ASSETS, ASSEMBLY_ASSETS, type BuiltinAssetKind } from '@/services/primitiveFactory';
 import { SCENE_LIGHT_ASSETS, type SceneLightKind } from '@/services/interactionEngine';
+import { BrandLogo } from '@/components/common/BrandLogo';
 import './styles/Toolbar.scss';
 
 export interface StudioToolbarProps {
@@ -49,6 +53,9 @@ export interface StudioToolbarProps {
   previewMode: boolean;
   onTogglePreviewMode: () => void;
   onOpenCommandPalette: () => void;
+  onOpenAiCopilot: () => void;
+  onOpenModelingTools: () => void;
+  onOpenDiagnostics: () => void;
   onAddBuiltinObject: (kind: BuiltinAssetKind) => void;
   onOpenTextModal: () => void;
   onOpenSVGModal: () => void;
@@ -65,6 +72,7 @@ export interface StudioToolbarProps {
   onRecord360Video: () => void;
   onExportStandaloneHTML: () => void;
   onExportR3FCode: () => void;
+  onExportUSDZ: () => void;
   onExportGLB: () => void;
   onExportGLTF: () => void;
   onExportJSON: () => void;
@@ -84,6 +92,9 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
   previewMode,
   onTogglePreviewMode,
   onOpenCommandPalette,
+  onOpenAiCopilot,
+  onOpenModelingTools,
+  onOpenDiagnostics,
   onAddBuiltinObject,
   onOpenTextModal,
   onOpenSVGModal,
@@ -100,6 +111,7 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
   onRecord360Video,
   onExportStandaloneHTML,
   onExportR3FCode,
+  onExportUSDZ,
   onExportGLB,
   onExportGLTF,
   onExportJSON,
@@ -181,6 +193,12 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
           onClick: onExportR3FCode,
         },
         {
+          key: 'usdz-ar',
+          icon: <MobileOutlined />,
+          label: '导出 AR 实景模型 (.usdz · iOS Quick Look)',
+          onClick: onExportUSDZ,
+        },
+        {
           key: 'transparent-png-1x',
           icon: <FileImageOutlined />,
           label: '透明底高清渲染图 1x (.png)',
@@ -245,8 +263,8 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
           </button>
         </Tooltip>
 
-        <div className="toolbar-brand-icon" onClick={onBackHome}>
-          <CodeSandboxOutlined />
+        <div className="toolbar-brand-icon" onClick={onBackHome} title="Cerebro3D">
+          <BrandLogo size={20} title="" />
         </div>
 
         <Input
@@ -282,6 +300,25 @@ const Toolbar: React.FC<StudioToolbarProps> = ({
             <SearchOutlined />
             <span>命令</span>
             <kbd className="studio-kbd">⌘K</kbd>
+          </button>
+        </Tooltip>
+
+        <Tooltip title="AI 自然语言场景助手（离线即用，支持接入自定义 LLM）" placement="bottom">
+          <button className="toolbar-cmd-pill" onClick={onOpenAiCopilot}>
+            <RobotOutlined style={{ color: '#60a5fa' }} />
+            <span>AI 助手</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip title="高级建模工具：线性/环形阵列、随机散布、布尔运算 (CSG)" placement="bottom">
+          <button className="toolbar-icon-btn" onClick={onOpenModelingTools} aria-label="建模工具">
+            <AppstoreAddOutlined />
+          </button>
+        </Tooltip>
+
+        <Tooltip title="场景资产性能体检与一键轻量化优化" placement="bottom">
+          <button className="toolbar-icon-btn" onClick={onOpenDiagnostics} aria-label="性能体检">
+            <DashboardOutlined />
           </button>
         </Tooltip>
 
